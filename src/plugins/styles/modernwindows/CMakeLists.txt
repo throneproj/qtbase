@@ -15,6 +15,7 @@ qt_internal_add_plugin(QModernWindowsStylePlugin
         qwindowsvistastyle_p_p.h
         qwindowsvistaanimation.cpp qwindowsvistaanimation_p.h
         qwindowsthemedata.cpp qwindowsthemedata_p.h
+        legacyicons/qwindowslegacyiconfont_p.h
 
     LIBRARIES
         dwmapi

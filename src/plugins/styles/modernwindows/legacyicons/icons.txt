@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+#
+# Glyphs of the "Throne Legacy Icons" font, see generate.py.
+#
+# code point  Segoe name         Fluent UI System Icons glyph   ink box in a 2048 em (x0 y0 x1 y1)
+#
+# The ink box is where the glyph sits in Segoe Fluent Icons; the Fluent glyph
+# is scaled uniformly to fit it and centered in it.
+
+F78C  AcceptMedium      checkmark_16_filled           171  341 1878 1536
+E629  Dash12            subtract_12_regular           341  939 1707 1109
+E73E  CheckMark         checkmark_16_regular          256  448 1792 1536
+EDD9  CaretLeftSolid8   caret_left_16_filled          256    0 1792 2048
+EDDA  CaretRightSolid8  caret_right_16_filled         256    0 1792 2048
+EDDB  CaretUpSolid8     caret_up_16_filled              0  256 2048 1782
+EDDC  CaretDownSolid8   caret_down_16_filled            0  256 2048 1792
+E70D  ChevronDown       chevron_down_20_regular       256  576 1792 1408
+E70E  ChevronUp         chevron_up_20_regular         256  640 1792 1472
+E971  ChevronUpMed      chevron_up_12_regular         341  683 1707 1451
+E972  ChevronDownMed    chevron_down_12_regular       341  597 1707 1366
+E973  ChevronLeftMed    chevron_left_12_regular       597  341 1366 1707
+E974  ChevronRightMed   chevron_right_12_regular      683  341 1451 1707
+E96D  ChevronUpSmall    chevron_up_12_filled          257  512 1793 1409
+E96E  ChevronDownSmall  chevron_down_12_filled        257  640 1793 1537
+E921  ChromeMinimize    subtract_16_regular             0 1024 2048 1229
+E922  ChromeMaximize    square_16_regular               0    0 2048 2048
+E923  ChromeRestore     square_multiple_16_regular      0    0 2048 2048
+E8BB  ChromeClose       dismiss_16_regular              0    0 2048 2048
+E712  More              more_horizontal_16_regular    224  864 1824 1184
+E897  Help              question_20_regular           512  128 1536 1920
+E894  Clear             dismiss_16_regular            256  384 1664 1792

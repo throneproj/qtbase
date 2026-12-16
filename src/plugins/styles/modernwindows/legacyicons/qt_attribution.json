@@ -1,0 +1,19 @@
+{
+    "Id": "fluentui-system-icons",
+    "Name": "Fluent UI System Icons",
+    "QDocModule": "qtwidgets",
+    "QtUsage": "Used in the windows11 and windowsvista styles on Windows versions that have neither the Segoe Fluent Icons nor the Segoe MDL2 Assets font.",
+    "SecurityCritical": false,
+    "Files": "ThroneLegacyIcons.ttf qwindowslegacyiconfont_p.h",
+
+    "Description": "Fluent UI System Icons are a collection of familiar, friendly and modern icons from Microsoft. Some of its glyphs are placed at the code points of the Segoe icon fonts.",
+    "Homepage": "https://github.com/microsoft/fluentui-system-icons",
+    "Version": "1.1.348",
+    "DownloadLocation": "https://github.com/microsoft/fluentui-system-icons/tree/b9d852d0c2b4d4a8e3c23873b83afae8964d74e1/fonts",
+    "PURL": "pkg:github/microsoft/fluentui-system-icons@b9d852d0c2b4d4a8e3c23873b83afae8964d74e1",
+    "License": "MIT License",
+    "LicenseId": "MIT",
+    "LicenseFile": "LICENSE",
+    "Copyright": "Copyright (c) 2020 Microsoft Corporation",
+    "Comment": "no relevant CPE found"
+}

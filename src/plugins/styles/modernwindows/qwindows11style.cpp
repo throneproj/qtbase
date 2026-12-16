@@ -267,6 +267,7 @@ QWindows11Style::QWindows11Style(QWindows11StylePrivate &dd) : QWindowsVistaStyl
     const QStringList assetFontFamilies{ "Segoe Fluent Icons"_L1, "Segoe MDL2 Assets"_L1 };
     d->assetFont = QFont(assetFontFamilies);
     d->assetFont.setStyleStrategy(QFont::NoFontMerging);
+    QWindowsVistaStylePrivate::addLegacyIconFontFamily(&d->assetFont);
     highContrastTheme = QGuiApplicationPrivate::styleHints->colorScheme() == Qt::ColorScheme::Unknown;
     colorSchemeIndex = QGuiApplicationPrivate::styleHints->colorScheme() == Qt::ColorScheme::Light ? 0 : 1;
 }

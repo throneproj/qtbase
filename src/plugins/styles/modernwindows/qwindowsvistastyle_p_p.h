@@ -128,6 +128,7 @@ public:
     static bool useVista(bool update = false);
     static QBackingStore *backingStoreForWidget(const QWidget *widget);
     static HDC hdcForWidgetBackingStore(const QWidget *widget);
+    static void addLegacyIconFontFamily(QFont *font);
 
     void init(bool force = false);
     void cleanup(bool force = false);

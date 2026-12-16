@@ -5,6 +5,8 @@
 #include "qwindowsvistastyle_p.h"
 #include "qwindowsvistastyle_p_p.h"
 #include "qwindowsvistaanimation_p.h"
+#include "legacyicons/qwindowslegacyiconfont_p.h"
+#include <qfontdatabase.h>
 #include <qoperatingsystemversion.h>
 #include <qpainterstateguard.h>
 #include <qscreen.h>
@@ -326,6 +328,26 @@ HDC QWindowsVistaStylePrivate::hdcForWidgetBackingStore(const QWidget *widget)
             return static_cast<HDC>(nativeInterface->nativeResourceForBackingStore(QByteArrayLiteral("getDC"), backingStore));
     }
     return nullptr;
+}
+
+// Windows 7 and 8 have neither Segoe icon font, use glyphs from Fluent UI System Icons
+void QWindowsVistaStylePrivate::addLegacyIconFontFamily(QFont *font)
+{
+    // A style may be created before QApplication, when there is no font database yet
+    if (!qGuiApp || !QGuiApplicationPrivate::platformIntegration())
+        return;
+    if (QFontDatabase::hasFamily("Segoe Fluent Icons"_L1)
+        || QFontDatabase::hasFamily("Segoe MDL2 Assets"_L1)) {
+        return;
+    }
+    const QString family = "Throne Legacy Icons"_L1;
+    if (!QFontDatabase::hasFamily(family)) {
+        const QByteArray data(reinterpret_cast<const char *>(qt_windowsLegacyIconFontData),
+                              sizeof(qt_windowsLegacyIconFontData));
+        if (QFontDatabase::addApplicationFontFromData(data) < 0)
+            return;
+    }
+    font->setFamilies(font->families() << family);
 }
 
 QString QWindowsVistaStylePrivate::themeName(int theme)
@@ -1295,6 +1317,7 @@ QWindowsVistaStyle::QWindowsVistaStyle(QWindowsVistaStylePrivate &dd) : QWindows
     Q_D(QWindowsVistaStyle);
     d->assetFont = QFont("Segoe MDL2 Assets"_L1);
     d->assetFont.setStyleStrategy(QFont::NoFontMerging);
+    QWindowsVistaStylePrivate::addLegacyIconFontFamily(&d->assetFont);
 }
 
 /*!
