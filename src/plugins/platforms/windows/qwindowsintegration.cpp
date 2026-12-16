@@ -476,6 +476,25 @@ QWindowsStaticOpenGLContext *QWindowsIntegration::staticOpenGLContext()
 }
 #endif // !QT_NO_OPENGL
 
+#if QT_CONFIG(directwrite3)
+// QWindowsDirectWriteFontDatabase needs IDWriteFactory6, which Windows 7/8/8.1 lack
+static bool hasDirectWriteFactory6()
+{
+    static const bool result = [] {
+        IDWriteFactory *factory = QWindowsFontDatabaseBase::data()->directWriteFactory;
+        IDWriteFactory6 *factory6 = nullptr;
+        if (!factory || FAILED(factory->QueryInterface(__uuidof(IDWriteFactory6),
+                                                       reinterpret_cast<void **>(&factory6)))) {
+            qCDebug(lcQpaFonts) << "IDWriteFactory6 is not available, using the GDI font database";
+            return false;
+        }
+        factory6->Release();
+        return true;
+    }();
+    return result;
+}
+#endif
+
 QPlatformFontDatabase *QWindowsIntegration::fontDatabase() const
 {
     if (!d->m_fontDatabase) {
@@ -485,9 +504,10 @@ QPlatformFontDatabase *QWindowsIntegration::fontDatabase() const
         else
 #endif // QT_NO_FREETYPE
 #if QT_CONFIG(directwrite3)
-        if (!(d->m_options & (QWindowsIntegration::FontDatabaseGDI | QWindowsIntegration::DontUseDirectWriteFonts)))
+        if (!(d->m_options & (QWindowsIntegration::FontDatabaseGDI | QWindowsIntegration::DontUseDirectWriteFonts))
+            && hasDirectWriteFactory6()) {
             d->m_fontDatabase = new QWindowsDirectWriteFontDatabase;
-        else
+        } else
 #endif
             d->m_fontDatabase = new QWindowsFontDatabase;
     }

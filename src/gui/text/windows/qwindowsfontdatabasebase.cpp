@@ -7,6 +7,7 @@
 
 #include <QtCore/QThreadStorage>
 #include <QtCore/QtEndian>
+#include <QtCore/private/qsystemlibrary_p.h>
 
 #if QT_CONFIG(directwrite)
 #  if QT_CONFIG(directwrite3)
@@ -781,7 +782,20 @@ QFont QWindowsFontDatabaseBase::systemDefaultFont()
     // Qt 6: Obtain default GUI font (typically "Segoe UI, 9pt", see QTBUG-58610)
     NONCLIENTMETRICS ncm = {};
     ncm.cbSize = sizeof(ncm);
-    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0, defaultVerticalDPI());
+    static const auto systemParametersInfoForDpi = reinterpret_cast<decltype(&::SystemParametersInfoForDpi)>(
+        QSystemLibrary::resolve(QStringLiteral("user32"), "SystemParametersInfoForDpi"));
+    if (systemParametersInfoForDpi) {
+        systemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0, defaultVerticalDPI());
+    } else {
+        // Windows 7/8.1: SystemParametersInfoForDpi() is Windows 10 1607, scale from the system DPI
+        SystemParametersInfo(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0);
+        if (const HDC hdc = GetDC(nullptr)) {
+            const int systemDpi = GetDeviceCaps(hdc, LOGPIXELSY);
+            ReleaseDC(nullptr, hdc);
+            if (systemDpi > 0)
+                ncm.lfMessageFont.lfHeight = MulDiv(ncm.lfMessageFont.lfHeight, defaultVerticalDPI(), systemDpi);
+        }
+    }
     const QFont systemFont = QWindowsFontDatabase::LOGFONT_to_QFont(ncm.lfMessageFont);
     qCDebug(lcQpaFonts) << __FUNCTION__ << systemFont;
     return systemFont;

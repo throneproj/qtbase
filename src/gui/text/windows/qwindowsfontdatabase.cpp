@@ -59,6 +59,25 @@ static inline bool useDirectWrite(QFont::HintingPreference hintingPreference,
         || hintingPreference == QFont::PreferVerticalHinting
         || (!qFuzzyCompare(qApp->devicePixelRatio(), 1.0) && hintingPreference == QFont::PreferDefaultHinting);
 }
+
+#  if QT_CONFIG(directwrite3) && QT_CONFIG(direct2d)
+// Windows 7/8.1: without IDWriteFactory6 this database is the default one, and the DirectWrite
+// engines it creates have to follow "Smooth edges of screen fonts" like GDI does
+static bool fontSmoothingDisabled(IDWriteFactory *factory)
+{
+    static const bool disabled = [factory] {
+        IDWriteFactory6 *factory6 = nullptr;
+        if (SUCCEEDED(factory->QueryInterface(__uuidof(IDWriteFactory6),
+                                              reinterpret_cast<void **>(&factory6)))) {
+            factory6->Release();
+            return false;
+        }
+        BOOL smoothing = TRUE;
+        return SystemParametersInfo(SPI_GETFONTSMOOTHING, 0, &smoothing, 0) && !smoothing;
+    }();
+    return disabled;
+}
+#  endif
 #endif // !QT_NO_DIRECTWRITE
 
 /*!
@@ -1267,6 +1286,12 @@ QFontEngine *QWindowsFontDatabase::createEngine(const QFontDef &request, const Q
 
                     QFontDef fontDef = request;
                     fontDef.families = QStringList(QString::fromWCharArray(n));
+#  if QT_CONFIG(directwrite3)
+                    if (!(fontDef.styleStrategy & QFont::PreferAntialias)
+                        && fontSmoothingDisabled(data->directWriteFactory)) {
+                        fontDef.styleStrategy |= QFont::NoAntialias;
+                    }
+#  endif
                     fedw->initFontInfo(fontDef, dpi);
                     fe = fedw;
                 }

@@ -860,6 +860,65 @@ QFontEngine::Properties QWindowsFontEngineDirectWrite::properties() const
     }
 }
 
+static HRESULT createGlyphRunAnalysis(IDWriteFactory *factory,
+                                      const DWRITE_GLYPH_RUN *glyphRun,
+                                      const DWRITE_MATRIX *transform,
+                                      DWRITE_RENDERING_MODE renderMode,
+                                      DWRITE_MEASURING_MODE measureMode,
+                                      DWRITE_GRID_FIT_MODE gridFitMode,
+                                      ComPtr<IDWriteGlyphRunAnalysis> &glyphAnalysis)
+{
+    ComPtr<IDWriteFactory2> factory2;
+    if (SUCCEEDED(factory->QueryInterface(__uuidof(IDWriteFactory2), &factory2))) {
+        HRESULT hr = factory2->CreateGlyphRunAnalysis(glyphRun,
+                                                      transform,
+                                                      renderMode,
+                                                      measureMode,
+                                                      gridFitMode,
+                                                      DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+                                                      0.0, 0.0,
+                                                      &glyphAnalysis);
+        if (SUCCEEDED(hr))
+            return hr;
+#if QT_CONFIG(directwrite3)
+        ComPtr<IDWriteFactory3> factory3;
+        if (SUCCEEDED(factory->QueryInterface(__uuidof(IDWriteFactory3), &factory3)))
+            return hr;
+
+        // Windows 8.1: DirectWrite 2 can refuse DWRITE_GRID_FIT_MODE_DEFAULT, retry with an
+        // explicit grid fit mode, then with the DirectWrite 1 analysis
+        if (gridFitMode == DWRITE_GRID_FIT_MODE_DEFAULT) {
+            hr = factory2->CreateGlyphRunAnalysis(glyphRun,
+                                                  transform,
+                                                  renderMode,
+                                                  measureMode,
+                                                  DWRITE_GRID_FIT_MODE_ENABLED,
+                                                  DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+                                                  0.0, 0.0,
+                                                  &glyphAnalysis);
+            if (SUCCEEDED(hr))
+                return hr;
+        }
+#else
+        return hr;
+#endif
+    } else {
+        // Windows 7/8: IDWriteFactory2 is Windows 8.1
+        [[maybe_unused]] static const bool reported = [] {
+            qCDebug(lcQpaFonts, "IDWriteFactory2 is not available, using the DirectWrite 1 glyph run analysis");
+            return true;
+        }();
+    }
+
+    return factory->CreateGlyphRunAnalysis(glyphRun,
+                                           1.0f,
+                                           transform,
+                                           renderMode,
+                                           measureMode,
+                                           0.0, 0.0,
+                                           &glyphAnalysis);
+}
+
 bool QWindowsFontEngineDirectWrite::renderColr0GlyphRun(QImage *image,
                                                         const DWRITE_COLOR_GLYPH_RUN *colorGlyphRun,
                                                         const DWRITE_MATRIX &transform,
@@ -869,23 +928,14 @@ bool QWindowsFontEngineDirectWrite::renderColr0GlyphRun(QImage *image,
                                                         QColor color,
                                                         QRect boundingRect) const
 {
-    ComPtr<IDWriteFactory2> factory2;
-    HRESULT hr = m_fontEngineData->directWriteFactory->QueryInterface(__uuidof(IDWriteFactory2),
-                                                                      &factory2);
-    if (FAILED(hr))
-        return false;
-
     ComPtr<IDWriteGlyphRunAnalysis> colorGlyphsAnalysis;
-    hr = factory2->CreateGlyphRunAnalysis(
-        &colorGlyphRun->glyphRun,
-        &transform,
-        renderMode,
-        measureMode,
-        gridFitMode,
-        DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
-        0.0, 0.0,
-        &colorGlyphsAnalysis
-        );
+    HRESULT hr = createGlyphRunAnalysis(m_fontEngineData->directWriteFactory,
+                                        &colorGlyphRun->glyphRun,
+                                        &transform,
+                                        renderMode,
+                                        measureMode,
+                                        gridFitMode,
+                                        colorGlyphsAnalysis);
 
     if (FAILED(hr)) {
         qErrnoWarning(hr, "%s: CreateGlyphRunAnalysis failed for color run", __FUNCTION__);
@@ -1665,33 +1715,14 @@ QImage QWindowsFontEngineDirectWrite::imageForGlyph(glyph_t t,
             ? DWRITE_GRID_FIT_MODE_DISABLED
             : DWRITE_GRID_FIT_MODE_DEFAULT;
 
-    ComPtr<IDWriteFactory2> factory2;
-    HRESULT hr = m_fontEngineData->directWriteFactory->QueryInterface(__uuidof(IDWriteFactory2),
-                                                                      &factory2);
     ComPtr<IDWriteGlyphRunAnalysis> glyphAnalysis;
-    if (!SUCCEEDED(hr)) {
-        qErrnoWarning(hr, "%s: Failed to query IDWriteFactory2 interface.", __FUNCTION__);
-        hr = m_fontEngineData->directWriteFactory->CreateGlyphRunAnalysis(
-                    &glyphRun,
-                    1.0f,
-                    &transform,
-                    renderMode,
-                    measureMode,
-                    0.0, 0.0,
-                    &glyphAnalysis
-                    );
-    } else {
-        hr = factory2->CreateGlyphRunAnalysis(
-                    &glyphRun,
-                    &transform,
-                    renderMode,
-                    measureMode,
-                    gridFitMode,
-                    DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
-                    0.0, 0.0,
-                    &glyphAnalysis
-                    );
-    }
+    HRESULT hr = createGlyphRunAnalysis(m_fontEngineData->directWriteFactory,
+                                        &glyphRun,
+                                        &transform,
+                                        renderMode,
+                                        measureMode,
+                                        gridFitMode,
+                                        glyphAnalysis);
 
     if (SUCCEEDED(hr)) {
         QRect rect = paintGraphBounds(t, transform);
@@ -1926,6 +1957,13 @@ void QWindowsFontEngineDirectWrite::initFontInfo(const QFontDef &request,
             glyphFormat = QFontEngine::Format_ARGB;
 
         face3->Release();
+    } else {
+        // Windows 8.1: IDWriteFontFace3 is Windows 10, IDWriteFontFace2 tells color fonts too
+        ComPtr<IDWriteFontFace2> face2;
+        if (SUCCEEDED(m_directWriteFontFace->QueryInterface(__uuidof(IDWriteFontFace2), &face2))
+            && face2->IsColorFont()) {
+            glyphFormat = QFontEngine::Format_ARGB;
+        }
     }
 #endif
 }
@@ -1965,33 +2003,14 @@ QRect QWindowsFontEngineDirectWrite::alphaTextureBounds(glyph_t glyph,
                                            ? DWRITE_GRID_FIT_MODE_DISABLED
                                            : DWRITE_GRID_FIT_MODE_DEFAULT;
 
-    ComPtr<IDWriteFactory2> factory2 = nullptr;
-    HRESULT hr = m_fontEngineData->directWriteFactory->QueryInterface(__uuidof(IDWriteFactory2),
-                                                                      &factory2);
-
     ComPtr<IDWriteGlyphRunAnalysis> glyphAnalysis;
-    if (SUCCEEDED(hr)) {
-        hr = factory2->CreateGlyphRunAnalysis(
-            &glyphRun,
-            &transform,
-            renderMode,
-            measureMode,
-            gridFitMode,
-            DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,
-            0.0, 0.0,
-            &glyphAnalysis
-            );
-    } else {
-        hr = m_fontEngineData->directWriteFactory->CreateGlyphRunAnalysis(
-            &glyphRun,
-            1.0f,
-            &transform,
-            renderMode,
-            measureMode,
-            0.0, 0.0,
-            &glyphAnalysis
-            );
-    }
+    HRESULT hr = createGlyphRunAnalysis(m_fontEngineData->directWriteFactory,
+                                        &glyphRun,
+                                        &transform,
+                                        renderMode,
+                                        measureMode,
+                                        gridFitMode,
+                                        glyphAnalysis);
 
     if (SUCCEEDED(hr)) {
         RECT rect;
