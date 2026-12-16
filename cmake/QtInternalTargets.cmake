@@ -263,6 +263,13 @@ elseif(UIKIT)
     target_compile_definitions(PlatformCommonInternal INTERFACE GLES_SILENCE_DEPRECATION)
 endif()
 
+# API newer than the deployment target must be guarded by @available, so make
+# unguarded use an error. Like the above, this does not apply to user-code.
+if(APPLE)
+    target_compile_options(PlatformCommonInternal INTERFACE
+        "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=unguarded-availability-new>")
+endif()
+
 if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "AppleClang")
     # A bug in Xcode 15 adds duplicate flags to the linker. In addition, the
     # `-warn_duplicate_libraries` is now enabled by default which may result

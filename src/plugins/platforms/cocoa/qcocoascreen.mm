@@ -627,92 +627,109 @@ QPixmap QCocoaScreen::grabWindow(WId view, int x, int y, int width, int height) 
 
         const qreal scale = QCocoaScreen::nativeScreenForDisplayId(displayId).backingScaleFactor;
 
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        auto cleanup = qScopeGuard([sem]() { dispatch_release(sem); });
+        if (@available(macOS 14.4, *)) {
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            auto cleanup = qScopeGuard([sem]() { dispatch_release(sem); });
 
-        auto captureShareableContent = [sem](void (^capture)(SCShareableContent *)) {
-            // Try capturing all applications first, as that's the expectation of
-            // grabWindow. This will also trigger the permission system prompt on
-            // first use, matching the behavior of CGDisplayCreateImageForRect.
-            [SCShareableContent getShareableContentWithCompletionHandler:
-                ^(SCShareableContent *content, NSError *error) {
-                    if (error)
-                        qCDebug(lcQpaScreen) << "Failed to capture all windows" << error;
-                    if (content) {
-                        capture(content);
-                        return;
-                    }
-                    // Fall back to capturing only our app, again matching the behavior
-                    // of CGDisplayCreateImageForRect when we don't have permission to
-                    // capture all applications. This also includes the Dock and wallpaper.
-                    [SCShareableContent getCurrentProcessShareableContentWithCompletionHandler:
-                        ^(SCShareableContent *content, NSError *error) {
-                            if (error)
-                                qCWarning(lcQpaScreen) << "Failed to capture own windows" << error;
-                            if (content)
-                                capture(content);
-                            else
-                                dispatch_semaphore_signal(sem);
+            auto captureShareableContent = [sem](void (^capture)(SCShareableContent *)) {
+                // Try capturing all applications first, as that's the expectation of
+                // grabWindow. This will also trigger the permission system prompt on
+                // first use, matching the behavior of CGDisplayCreateImageForRect.
+                [SCShareableContent getShareableContentWithCompletionHandler:
+                    ^(SCShareableContent *content, NSError *error) {
+                        if (error)
+                            qCDebug(lcQpaScreen) << "Failed to capture all windows" << error;
+                        if (content) {
+                            capture(content);
+                            return;
                         }
-                    ];
+                        // Fall back to capturing only our app, again matching the behavior
+                        // of CGDisplayCreateImageForRect when we don't have permission to
+                        // capture all applications. This also includes the Dock and wallpaper.
+                        [SCShareableContent getCurrentProcessShareableContentWithCompletionHandler:
+                            ^(SCShareableContent *content, NSError *error) {
+                                if (error)
+                                    qCWarning(lcQpaScreen) << "Failed to capture own windows" << error;
+                                if (content)
+                                    capture(content);
+                                else
+                                    dispatch_semaphore_signal(sem);
+                            }
+                        ];
+                    }
+                ];
+            };
+
+            __block QImage image;
+            captureShareableContent(^(SCShareableContent *content) {
+                Q_ASSERT(content);
+
+                QMacAutoReleasePool pool;
+
+                SCDisplay *scDisplay = nil;
+                for (SCDisplay *d in content.displays) {
+                    if (d.displayID == displayId) {
+                        scDisplay = d;
+                        break;
+                    }
                 }
-            ];
-        };
-
-        __block QImage image;
-        captureShareableContent(^(SCShareableContent *content) {
-            Q_ASSERT(content);
-
-            QMacAutoReleasePool pool;
-
-            SCDisplay *scDisplay = nil;
-            for (SCDisplay *d in content.displays) {
-                if (d.displayID == displayId) {
-                    scDisplay = d;
-                    break;
-                }
-            }
-            if (!scDisplay) {
-                qCWarning(lcQpaScreen) << "No SCDisplay for display" << displayId;
-                dispatch_semaphore_signal(sem);
-                return;
-            }
-
-            SCContentFilter *filter = [[[SCContentFilter alloc]
-                initWithDisplay:scDisplay
-                includingApplications:content.applications
-                exceptingWindows:@[]] autorelease];
-            filter.includeMenuBar = YES;
-
-            SCStreamConfiguration *config = [[SCStreamConfiguration new] autorelease];
-            config.sourceRect = grabRect.toCGRect();
-            config.width = qRound(grabRect.width()  * scale);
-            config.height = qRound(grabRect.height() * scale);
-            config.showsCursor = NO;
-            config.capturesAudio = NO;
-            config.ignoreShadowsDisplay = NO;
-            config.ignoreShadowsSingleWindow = NO;
-
-            [SCScreenshotManager captureImageWithFilter:filter configuration:config
-                completionHandler:^(CGImageRef cgImage, NSError *error) {
-                    if (error)
-                        qCWarning(lcQpaScreen) << "Failed screen capture" << error;
-                    else if (cgImage)
-                        image = qt_mac_toQImage(cgImage);
+                if (!scDisplay) {
+                    qCWarning(lcQpaScreen) << "No SCDisplay for display" << displayId;
                     dispatch_semaphore_signal(sem);
+                    return;
                 }
-            ];
-        });
 
-        // Wait for screen capture to complete
-        if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
-            qCWarning(lcQpaScreen) << "Screen capture timed out for display" << displayId;
-            return QPixmap();
+                SCContentFilter *filter = [[[SCContentFilter alloc]
+                    initWithDisplay:scDisplay
+                    includingApplications:content.applications
+                    exceptingWindows:@[]] autorelease];
+                filter.includeMenuBar = YES;
+
+                SCStreamConfiguration *config = [[SCStreamConfiguration new] autorelease];
+                config.sourceRect = grabRect.toCGRect();
+                config.width = qRound(grabRect.width()  * scale);
+                config.height = qRound(grabRect.height() * scale);
+                config.showsCursor = NO;
+                config.capturesAudio = NO;
+                config.ignoreShadowsDisplay = NO;
+                config.ignoreShadowsSingleWindow = NO;
+
+                [SCScreenshotManager captureImageWithFilter:filter configuration:config
+                    completionHandler:^(CGImageRef cgImage, NSError *error) {
+                        if (error)
+                            qCWarning(lcQpaScreen) << "Failed screen capture" << error;
+                        else if (cgImage)
+                            image = qt_mac_toQImage(cgImage);
+                        dispatch_semaphore_signal(sem);
+                    }
+                ];
+            });
+
+            // Wait for screen capture to complete
+            if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
+                qCWarning(lcQpaScreen) << "Screen capture timed out for display" << displayId;
+                return QPixmap();
+            }
+
+            QPixmap pixmap = QPixmap::fromImage(image);
+            pixmap.setDevicePixelRatio(scale);
+            return pixmap;
         }
 
-        QPixmap pixmap = QPixmap::fromImage(image);
+        // CGDisplayCreateImageForRect is obsoleted in macOS 15
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < 140400
+        QCFType<CGImageRef> image = CGDisplayCreateImageForRect(displayId, grabRect.toCGRect());
+        const QCFType<CGColorSpaceRef> sRGBcolorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (CGImageGetColorSpace(image) != sRGBcolorSpace) {
+            qCDebug(lcQpaScreen) << "applying color correction for display" << displayId;
+            image = CGImageCreateCopyWithColorSpace(image, sRGBcolorSpace);
+        }
+        QPixmap pixmap = QPixmap::fromImage(qt_mac_toQImage(image));
         pixmap.setDevicePixelRatio(scale);
         return pixmap;
+#else
+        Q_UNREACHABLE_RETURN(QPixmap());
+#endif
     };
 
     QRect grabRect = QRect(x, y, width, height);

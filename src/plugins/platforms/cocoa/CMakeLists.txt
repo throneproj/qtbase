@@ -68,7 +68,8 @@ qt_internal_add_plugin(QCocoaIntegrationPlugin
         ${FWMetal}
         ${FWQuartzCore}
         ${FWUniformTypeIdentifiers}
-        ${FWScreenCaptureKit}
+        # macOS 12.3+, weak so the plugin still loads on older versions
+        -Wl,-weak_framework,ScreenCaptureKit
         Qt::Core
         Qt::CorePrivate
         Qt::Gui

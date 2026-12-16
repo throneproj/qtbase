@@ -415,7 +415,9 @@ QMargins QCocoaWindow::safeAreaMargins() const
     // not include the screen's insets automatically, so we need to manually
     // merge them.
     auto screenRect = m_view.window.screen.frame;
-    auto screenInsets = m_view.window.screen.safeAreaInsets;
+    NSEdgeInsets screenInsets = NSEdgeInsetsZero;
+    if (@available(macOS 12, *))
+        screenInsets = m_view.window.screen.safeAreaInsets;
     auto screenSafeArea = QCocoaScreen::mapFromNative(NSMakeRect(
         NSMinX(screenRect) + screenInsets.left,
         NSMinY(screenRect) + screenInsets.bottom, // Non-flipped

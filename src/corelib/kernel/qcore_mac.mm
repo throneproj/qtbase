@@ -413,7 +413,10 @@ std::optional<uint32_t> qt_mac_sipConfiguration()
             return config;
 #endif
 
-        QIOType<io_registry_entry_t> nvram = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/options");
+        mach_port_t mainPort = MACH_PORT_NULL;
+        if (@available(macOS 12, *))
+            mainPort = kIOMainPortDefault;
+        QIOType<io_registry_entry_t> nvram = IORegistryEntryFromPath(mainPort, "IODeviceTree:/options");
         if (!nvram) {
             qWarning("Failed to locate NVRAM entry in IO registry");
             return {};

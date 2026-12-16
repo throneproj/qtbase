@@ -57,10 +57,15 @@
         callback([self checkPermission:permission]);
     };
 
-    if (accessMode == QCalendarPermission::WriteOnly)
-        [self.eventStore requestWriteOnlyAccessToEventsWithCompletion:completionHandler];
-    else
-        [self.eventStore requestFullAccessToEventsWithCompletion:completionHandler];
+    if (@available(macOS 14, iOS 17, *)) {
+        if (accessMode == QCalendarPermission::WriteOnly)
+            [self.eventStore requestWriteOnlyAccessToEventsWithCompletion:completionHandler];
+        else
+            [self.eventStore requestFullAccessToEventsWithCompletion:completionHandler];
+    } else {
+        QT_IGNORE_DEPRECATIONS([self.eventStore requestAccessToEntityType:EKEntityTypeEvent
+            completion:completionHandler]);
+    }
 }
 
 @end

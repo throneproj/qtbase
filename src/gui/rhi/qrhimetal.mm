@@ -675,9 +675,11 @@ bool QRhiMetal::create(QRhi::Flags flags)
             caps.supportedSampleCounts.append(sampleCount);
     }
 
-    caps.indirectCommandBuffers = ([d->dev supportsFamily:MTLGPUFamilyApple5]
-        || [d->dev supportsFamily:MTLGPUFamilyMac2])
-        && [d->dev supportsFamily:MTLGPUFamilyMetal3];
+    if (@available(macOS 13, iOS 16, *)) {
+        caps.indirectCommandBuffers = ([d->dev supportsFamily:MTLGPUFamilyApple5]
+            || [d->dev supportsFamily:MTLGPUFamilyMac2])
+            && [d->dev supportsFamily:MTLGPUFamilyMetal3];
+    }
 
     caps.shadingRateMap = [d->dev supportsRasterizationRateMapWithLayerCount: 1];
     if (caps.shadingRateMap && caps.multiView)
@@ -5351,7 +5353,11 @@ id<MTLLibrary> QRhiMetalData::createMetalLib(const QShader &shader, QShader::Var
                                              QString *error, QByteArray *entryPoint, QShaderKey *activeKey)
 {
     QVarLengthArray<int, 8> versions;
-    versions << 30 << 24 << 23 << 22 << 21 << 20 << 12;
+    if (@available(macOS 13, iOS 16, *))
+        versions << 30;
+    if (@available(macOS 12, iOS 15, *))
+        versions << 24;
+    versions << 23 << 22 << 21 << 20 << 12;
 
     const QList<QShaderKey> shaders = shader.availableShaders();
 
