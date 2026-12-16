@@ -29,27 +29,31 @@ QT_BEGIN_NAMESPACE
 namespace QtWindowsFutex {
 constexpr inline bool futexAvailable() { return true; }
 
+// WaitOnAddress() is Windows 8+: resolved at run time, emulated on Windows 7
+// (qfutex_win.cpp). waitOnAddress() returns false only on timeout.
+Q_CORE_EXPORT bool waitOnAddress(void *address, void *compare, size_t size, DWORD timeout) noexcept;
+Q_CORE_EXPORT void wakeByAddressSingle(void *address) noexcept;
+Q_CORE_EXPORT void wakeByAddressAll(void *address) noexcept;
+
 template <typename Atomic>
 inline void futexWait(Atomic &futex, typename Atomic::Type expectedValue)
 {
     QtTsan::futexRelease(&futex);
-    WaitOnAddress(&futex, &expectedValue, sizeof(expectedValue), INFINITE);
+    waitOnAddress(&futex, &expectedValue, sizeof(expectedValue), INFINITE);
     QtTsan::futexAcquire(&futex);
 }
 template <typename Atomic>
 inline bool futexWait(Atomic &futex, typename Atomic::Type expectedValue, QDeadlineTimer deadline)
 {
-    using namespace std::chrono;
-    BOOL r = WaitOnAddress(&futex, &expectedValue, sizeof(expectedValue), DWORD(deadline.remainingTime()));
-    return r || GetLastError() != ERROR_TIMEOUT;
+    return waitOnAddress(&futex, &expectedValue, sizeof(expectedValue), DWORD(deadline.remainingTime()));
 }
 template <typename Atomic> inline void futexWakeAll(Atomic &futex)
 {
-    WakeByAddressAll(&futex);
+    wakeByAddressAll(&futex);
 }
 template <typename Atomic> inline void futexWakeOne(Atomic &futex)
 {
-    WakeByAddressSingle(&futex);
+    wakeByAddressSingle(&futex);
 }
 } // namespace QtWindowsFutex
 namespace QtFutex = QtWindowsFutex;
