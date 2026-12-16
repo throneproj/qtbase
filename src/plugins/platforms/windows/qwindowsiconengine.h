@@ -19,6 +19,7 @@ public:
 
     QString key() const override;
     QIconEngine *clone() const override;
+    bool isNull() override;
 
 protected:
     QString string() const override;

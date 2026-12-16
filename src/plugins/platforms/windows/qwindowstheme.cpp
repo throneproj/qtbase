@@ -42,6 +42,7 @@
 #include <QtGui/private/qwindowsfontdatabase_p.h>
 #include <private/qwinregistry_p.h>
 #include <QtCore/private/qfunctions_win_p.h>
+#include <QtCore/private/qsystemlibrary_p.h>
 #include <QtGui/private/qwindowsthemecache_p.h>
 
 #include <algorithm>
@@ -94,6 +95,14 @@ static constexpr QColor getSysColor(winrt::Windows::UI::Color &&color)
 {
     return QColor(color.R, color.G, color.B, color.A);
 }
+
+// Windows 7 has no WinRT, activating UISettings there can only fail
+static bool hasWinRT()
+{
+    static const bool result =
+        QSystemLibrary::resolve(QStringLiteral("combase"), "RoGetActivationFactory") != nullptr;
+    return result;
+}
 #endif
 
 static inline QColor getSysColor(int index)
@@ -113,18 +122,20 @@ static inline QColor getSysColor(int index)
     QColor accentDarkest;
 
 #if QT_CONFIG(cpp_winrt)
-    QT_TRY {
-        using namespace winrt::Windows::UI::ViewManagement;
-        const auto settings = UISettings();
-        accent = getSysColor(settings.GetColorValue(UIColorType::Accent));
-        accentLight = getSysColor(settings.GetColorValue(UIColorType::AccentLight1));
-        accentLighter = getSysColor(settings.GetColorValue(UIColorType::AccentLight2));
-        accentLightest = getSysColor(settings.GetColorValue(UIColorType::AccentLight3));
-        accentDark = getSysColor(settings.GetColorValue(UIColorType::AccentDark1));
-        accentDarker = getSysColor(settings.GetColorValue(UIColorType::AccentDark2));
-        accentDarkest = getSysColor(settings.GetColorValue(UIColorType::AccentDark3));
-    } QT_CATCH(...) {
-        // pass, just fall back to WIN32 API implementation
+    if (hasWinRT()) {
+        QT_TRY {
+            using namespace winrt::Windows::UI::ViewManagement;
+            const auto settings = UISettings();
+            accent = getSysColor(settings.GetColorValue(UIColorType::Accent));
+            accentLight = getSysColor(settings.GetColorValue(UIColorType::AccentLight1));
+            accentLighter = getSysColor(settings.GetColorValue(UIColorType::AccentLight2));
+            accentLightest = getSysColor(settings.GetColorValue(UIColorType::AccentLight3));
+            accentDark = getSysColor(settings.GetColorValue(UIColorType::AccentDark1));
+            accentDarker = getSysColor(settings.GetColorValue(UIColorType::AccentDark2));
+            accentDarkest = getSysColor(settings.GetColorValue(UIColorType::AccentDark3));
+        } QT_CATCH(...) {
+            // pass, just fall back to WIN32 API implementation
+        }
     }
 #endif
 
@@ -147,6 +158,11 @@ static inline QColor getSysColor(int index)
                 return {};
             return QColor::fromRgb(abgr.blue(), abgr.green(), abgr.red(), abgr.alpha());
         }();
+        // Windows 7/8/8.1 have no accent color, use the selection color as Qt 6.4 did
+        if (!accent.isValid()
+            && QOperatingSystemVersion::current() < QOperatingSystemVersion::Windows10) {
+            accent = getSysColor(COLOR_HIGHLIGHT);
+        }
         if (!accent.isValid())
             return {};
         accentLight = accent.lighter(120);
@@ -362,7 +378,7 @@ void QWindowsTheme::populateDarkSystemBasePalette(QPalette &result)
     // We have to craft a palette from these colors. The settings.UIElementColor(UIElementType) API
     // returns the old system colors, not the dark mode colors. If the background is black (which it
     // usually), then override it with a dark gray instead so that we can go up and down the lightness.
-    if (QWindowsTheme::queryColorScheme() == Qt::ColorScheme::Dark) {
+    if (hasWinRT() && QWindowsTheme::queryColorScheme() == Qt::ColorScheme::Dark) {
         QT_TRY {
             using namespace winrt::Windows::UI::ViewManagement;
             const auto settings = UISettings();
@@ -839,7 +855,7 @@ void QWindowsTheme::refreshFonts()
     fixedFont.setStyleHint(QFont::TypeWriter);
 
     LOGFONT lfIconTitleFont;
-    SystemParametersInfoForDpi(SPI_GETICONTITLELOGFONT, sizeof(lfIconTitleFont), &lfIconTitleFont, 0, dpi);
+    QWindowsContext::systemParametersInfo(SPI_GETICONTITLELOGFONT, sizeof(lfIconTitleFont), &lfIconTitleFont, dpi);
     const QFont iconTitleFont = QWindowsFontDatabase::LOGFONT_to_QFont(lfIconTitleFont, dpi);
 
     m_fonts[SystemFont] = new QFont(QWindowsFontDatabase::systemDefaultFont());

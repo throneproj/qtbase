@@ -7,6 +7,7 @@
 #ifndef QT_NO_ICON
 
 #include <QtCore/qoperatingsystemversion.h>
+#include <QtGui/qfontinfo.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpalette.h>
@@ -295,6 +296,16 @@ static auto iconFont()
     font.setStyleStrategy(QFont::NoFontMerging);
     return font;
 }
+
+// Windows 7/8/8.1 have no icon font; a fallback or substitute family must not be used
+static bool iconFontAvailable()
+{
+    static const bool result = [] {
+        const QFont font = iconFont();
+        return QFontInfo(font).family().compare(font.family(), Qt::CaseInsensitive) == 0;
+    }();
+    return result;
+}
 }
 
 QWindowsIconEngine::QWindowsIconEngine(const QString &iconName)
@@ -315,6 +326,11 @@ QIconEngine *QWindowsIconEngine::clone() const
 {
     QWindowsIconEngine *that = const_cast<QWindowsIconEngine *>(this);
     return new QWindowsIconEngine(that->iconName());
+}
+
+bool QWindowsIconEngine::isNull()
+{
+    return !iconFontAvailable() || QFontIconEngine::isNull();
 }
 
 QString QWindowsIconEngine::string() const
