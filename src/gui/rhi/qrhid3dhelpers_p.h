@@ -38,6 +38,8 @@ pD3DCompile resolveD3DCompile();
 
 IDCompositionDevice *createDirectCompositionDevice();
 
+HRESULT createDXGIFactory2(UINT flags, REFIID riid, void **factory);
+
 #ifdef QRHI_D3D12_HAS_DXC
 std::pair<IDxcCompiler *, IDxcLibrary *> createDxcCompiler();
 #endif

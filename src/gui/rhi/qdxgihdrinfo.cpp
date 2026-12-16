@@ -3,6 +3,7 @@
 // Qt-Security score:significant reason:default
 
 #include "qdxgihdrinfo_p.h"
+#include "qrhid3dhelpers_p.h"
 #include <QtCore/qt_windows.h>
 #include <QtCore/private/qsystemerror_p.h>
 
@@ -10,7 +11,7 @@ QT_BEGIN_NAMESPACE
 
 QDxgiHdrInfo::QDxgiHdrInfo()
 {
-    HRESULT hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&m_factory));
+    HRESULT hr = QRhiD3D::createDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&m_factory));
     if (FAILED(hr)) {
         qWarning("QDxgiHdrInfo: CreateDXGIFactory2 failed: %s", qPrintable(QSystemError::windowsComString(hr)));
         return;
@@ -24,7 +25,7 @@ QDxgiHdrInfo::QDxgiHdrInfo()
 
 QDxgiHdrInfo::QDxgiHdrInfo(LUID luid)
 {
-    HRESULT hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&m_factory));
+    HRESULT hr = QRhiD3D::createDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&m_factory));
     if (FAILED(hr)) {
         qWarning("QDxgiHdrInfo: CreateDXGIFactory2 failed: %s", qPrintable(QSystemError::windowsComString(hr)));
         return;

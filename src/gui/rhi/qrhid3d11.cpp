@@ -186,7 +186,7 @@ inline Int aligned(Int v, Int byteAlign)
 static IDXGIFactory1 *createDXGIFactory2()
 {
     IDXGIFactory1 *result = nullptr;
-    const HRESULT hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&result));
+    const HRESULT hr = QRhiD3D::createDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&result));
     if (FAILED(hr)) {
         qWarning("CreateDXGIFactory2() failed to create DXGI factory: %s",
             qPrintable(QSystemError::windowsComString(hr)));
@@ -227,6 +227,16 @@ bool QRhiD3D11::create(QRhi::Flags flags)
     // there. (some features are not supported then, however)
     useLegacySwapchainModel = qEnvironmentVariableIntValue("QT_D3D_NO_FLIP");
 
+    // Windows 7/8.1: FLIP_DISCARD needs DXGI 1.4, use the legacy model there
+    bool supportsFlipDiscard = false;
+    IDXGIFactory4 *factory4 = nullptr;
+    if (SUCCEEDED(dxgiFactory->QueryInterface(__uuidof(IDXGIFactory4), reinterpret_cast<void **>(&factory4)))) {
+        supportsFlipDiscard = true;
+        factory4->Release();
+    }
+    if (!supportsFlipDiscard)
+        useLegacySwapchainModel = true;
+
     if (!useLegacySwapchainModel) {
         if (qEnvironmentVariableIsSet("QT_D3D_MAX_FRAME_LATENCY"))
             maxFrameLatency = UINT(qMax(0, qEnvironmentVariableIntValue("QT_D3D_MAX_FRAME_LATENCY")));
@@ -234,7 +244,8 @@ bool QRhiD3D11::create(QRhi::Flags flags)
         maxFrameLatency = 0;
     }
 
-    qCDebug(QRHI_LOG_INFO, "FLIP_* swapchain supported = true, ALLOW_TEARING supported = %s, use legacy (non-FLIP) model = %s, max frame latency = %u",
+    qCDebug(QRHI_LOG_INFO, "FLIP_* swapchain supported = %s, ALLOW_TEARING supported = %s, use legacy (non-FLIP) model = %s, max frame latency = %u",
+            supportsFlipDiscard ? "true" : "false",
             supportsAllowTearing ? "true" : "false",
             useLegacySwapchainModel ? "true" : "false",
             maxFrameLatency);

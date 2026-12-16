@@ -3,6 +3,7 @@
 // Qt-Security score:significant reason:default
 
 #include "qdxgivsyncservice_p.h"
+#include "qrhid3dhelpers_p.h"
 #include <QThread>
 #include <QWaitCondition>
 #include <QElapsedTimer>
@@ -187,7 +188,7 @@ void QDxgiVSyncService::refAdapter(LUID luid)
         return;
 
     if (!dxgiFactory) {
-        HRESULT hr = CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
+        HRESULT hr = QRhiD3D::createDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
         if (FAILED(hr)) {
             disableService = true;
             qWarning("QDxgiVSyncService: CreateDXGIFactory2 failed: %s", qPrintable(QSystemError::windowsComString(hr)));

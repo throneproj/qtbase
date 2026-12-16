@@ -5,6 +5,7 @@
 #include "qrhid3d12_p.h"
 #include <qmath.h>
 #include <QtCore/private/qsystemerror_p.h>
+#include <QtCore/private/qsystemlibrary_p.h>
 #include <QtCore/qcryptographichash.h>
 #include <comdef.h>
 #include "qrhid3dhelpers_p.h"
@@ -159,6 +160,32 @@ QT_BEGIN_NAMESPACE
 // https://learn.microsoft.com/en-us/windows/win32/direct3d12/hardware-feature-levels
 static const D3D_FEATURE_LEVEL MIN_FEATURE_LEVEL = D3D_FEATURE_LEVEL_11_0;
 
+// Windows 7/8.1 have no d3d12.dll, D3D12SerializeVersionedRootSignature() is Windows 10 1607
+struct QD3D12Functions
+{
+    decltype(&::D3D12CreateDevice) createDevice = nullptr;
+    decltype(&::D3D12GetDebugInterface) getDebugInterface = nullptr;
+    decltype(&::D3D12SerializeVersionedRootSignature) serializeVersionedRootSignature = nullptr;
+};
+
+static const QD3D12Functions &d3d12Functions()
+{
+    static const QD3D12Functions functions = [] {
+        QD3D12Functions f;
+        QSystemLibrary d3d12(QStringLiteral("d3d12"));
+        if (d3d12.load()) {
+            f.createDevice = reinterpret_cast<decltype(f.createDevice)>(
+                d3d12.resolve("D3D12CreateDevice"));
+            f.getDebugInterface = reinterpret_cast<decltype(f.getDebugInterface)>(
+                d3d12.resolve("D3D12GetDebugInterface"));
+            f.serializeVersionedRootSignature = reinterpret_cast<decltype(f.serializeVersionedRootSignature)>(
+                d3d12.resolve("D3D12SerializeVersionedRootSignature"));
+        }
+        return f;
+    }();
+    return functions;
+}
+
 QRhiD3D12::QRhiD3D12(QRhiD3D12InitParams *params, QRhiD3D12NativeHandles *importParams)
 {
     debugLayer = params->enableDebugLayer;
@@ -249,17 +276,23 @@ bool QRhiD3D12::create(QRhi::Flags flags)
 {
     rhiFlags = flags;
 
+    const QD3D12Functions &d3d12 = d3d12Functions();
+    if (!d3d12.createDevice || !d3d12.serializeVersionedRootSignature) {
+        qWarning("Unable to resolve the D3D12 entry points, D3D12 is not available");
+        return false;
+    }
+
     UINT factoryFlags = 0;
     if (debugLayer)
         factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-    HRESULT hr = CreateDXGIFactory2(factoryFlags, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
+    HRESULT hr = QRhiD3D::createDXGIFactory2(factoryFlags, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
     if (FAILED(hr)) {
         // retry without debug, if it was requested (to match D3D11 backend behavior)
         if (debugLayer) {
             qCDebug(QRHI_LOG_INFO, "Debug layer was requested but is not available. "
                                    "Attempting to create DXGIFactory2 without it.");
             factoryFlags &= ~DXGI_CREATE_FACTORY_DEBUG;
-            hr = CreateDXGIFactory2(factoryFlags, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
+            hr = QRhiD3D::createDXGIFactory2(factoryFlags, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgiFactory));
         }
         if (SUCCEEDED(hr)) {
             debugLayer = false;
@@ -284,9 +317,9 @@ bool QRhiD3D12::create(QRhi::Flags flags)
         factory5->Release();
     }
 
-    if (debugLayer) {
+    if (debugLayer && d3d12.getDebugInterface) {
         ID3D12Debug1 *debug = nullptr;
-        if (SUCCEEDED(D3D12GetDebugInterface(__uuidof(ID3D12Debug1), reinterpret_cast<void **>(&debug)))) {
+        if (SUCCEEDED(d3d12.getDebugInterface(__uuidof(ID3D12Debug1), reinterpret_cast<void **>(&debug)))) {
             qCDebug(QRHI_LOG_INFO, "Enabling D3D12 debug layer");
             debug->EnableDebugLayer();
             debug->Release();
@@ -358,10 +391,10 @@ bool QRhiD3D12::create(QRhi::Flags flags)
         if (minimumFeatureLevel == 0)
             minimumFeatureLevel = MIN_FEATURE_LEVEL;
 
-        hr = D3D12CreateDevice(activeAdapter,
-                               minimumFeatureLevel,
-                               __uuidof(ID3D12Device2),
-                               reinterpret_cast<void **>(&dev));
+        hr = d3d12.createDevice(activeAdapter,
+                                minimumFeatureLevel,
+                                __uuidof(ID3D12Device2),
+                                reinterpret_cast<void **>(&dev));
         if (FAILED(hr)) {
             qWarning("Failed to create D3D12 device: %s", qPrintable(QSystemError::windowsComString(hr)));
             return false;
@@ -745,8 +778,11 @@ QRhi::AdapterList QRhiD3D12::enumerateAdaptersBeforeCreate(QRhiNativeHandles *na
             requestedLuid = adapterLuid;
     }
 
+    if (!d3d12Functions().createDevice)
+        return {};
+
     IDXGIFactory2 *dxgi = nullptr;
-    if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgi))))
+    if (FAILED(QRhiD3D::createDXGIFactory2(0, __uuidof(IDXGIFactory2), reinterpret_cast<void **>(&dxgi))))
         return {};
 
     QRhi::AdapterList list;
@@ -3629,7 +3665,7 @@ bool QD3D12MipmapGenerator::buildPipeline()
     rsDesc.Desc_1_1.pStaticSamplers = &samplerDesc;
 
     ID3DBlob *signature = nullptr;
-    HRESULT hr = D3D12SerializeVersionedRootSignature(&rsDesc, &signature, nullptr);
+    HRESULT hr = d3d12Functions().serializeVersionedRootSignature(&rsDesc, &signature, nullptr);
     if (FAILED(hr)) {
         qWarning("Failed to serialize root signature: %s", qPrintable(QSystemError::windowsComString(hr)));
         return false;
@@ -3912,7 +3948,7 @@ bool QD3D12MipmapGenerator3D::buildPipeline()
     rsDesc.Desc_1_1.pStaticSamplers = &samplerDesc;
 
     ID3DBlob *signature = nullptr;
-    HRESULT hr = D3D12SerializeVersionedRootSignature(&rsDesc, &signature, nullptr);
+    HRESULT hr = d3d12Functions().serializeVersionedRootSignature(&rsDesc, &signature, nullptr);
     if (FAILED(hr)) {
         qWarning("Failed to serialize root signature: %s", qPrintable(QSystemError::windowsComString(hr)));
         return false;
@@ -6373,7 +6409,7 @@ QD3D12ObjectHandle QD3D12ShaderResourceBindings::createRootSignature(const QD3D1
     rsDesc.Desc_1_1.Flags = D3D12_ROOT_SIGNATURE_FLAGS(rsFlags);
 
     ID3DBlob *signature = nullptr;
-    HRESULT hr = D3D12SerializeVersionedRootSignature(&rsDesc, &signature, nullptr);
+    HRESULT hr = d3d12Functions().serializeVersionedRootSignature(&rsDesc, &signature, nullptr);
     if (FAILED(hr)) {
         qWarning("Failed to serialize root signature: %s", qPrintable(QSystemError::windowsComString(hr)));
         return {};

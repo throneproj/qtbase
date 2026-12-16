@@ -47,6 +47,23 @@ IDCompositionDevice *createDirectCompositionDevice()
     return device;
 }
 
+HRESULT createDXGIFactory2(UINT flags, REFIID riid, void **factory)
+{
+    static const auto createFactory2 = reinterpret_cast<decltype(&::CreateDXGIFactory2)>(
+        QSystemLibrary::resolve(QStringLiteral("dxgi"), "CreateDXGIFactory2"));
+    if (createFactory2)
+        return createFactory2(flags, riid, factory);
+
+    // Windows 7/8: CreateDXGIFactory2() is Windows 8.1, without it there are no factory flags
+    static const auto createFactory1 = reinterpret_cast<decltype(&::CreateDXGIFactory1)>(
+        QSystemLibrary::resolve(QStringLiteral("dxgi"), "CreateDXGIFactory1"));
+    if (createFactory1)
+        return createFactory1(riid, factory);
+
+    *factory = nullptr;
+    return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+}
+
 #ifdef QRHI_D3D12_HAS_DXC
 std::pair<IDxcCompiler *, IDxcLibrary *> createDxcCompiler()
 {
