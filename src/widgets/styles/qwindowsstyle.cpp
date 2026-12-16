@@ -258,6 +258,51 @@ void QWindowsStyle::polish(QPalette &pal)
     QCommonStyle::polish(pal);
 }
 
+#if defined(Q_OS_WIN)
+// The ForDpi functions are Windows 10 1607+. Before that, the plain ones report
+// the sizes at the system DPI.
+static int systemDpi()
+{
+    static const int dpi = [] {
+        int result = 0;
+        if (const HDC hdc = GetDC(nullptr)) {
+            result = GetDeviceCaps(hdc, LOGPIXELSY);
+            ReleaseDC(nullptr, hdc);
+        }
+        return result > 0 ? result : USER_DEFAULT_SCREEN_DPI;
+    }();
+    return dpi;
+}
+
+static QFunctionPointer resolveUser32(const char *name)
+{
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    return user32 ? reinterpret_cast<QFunctionPointer>(GetProcAddress(user32, name)) : nullptr;
+}
+
+static int systemMetricsForDpi(int index, UINT dpi)
+{
+    static const auto getSystemMetricsForDpi = reinterpret_cast<decltype(&::GetSystemMetricsForDpi)>(
+            resolveUser32("GetSystemMetricsForDpi"));
+    if (getSystemMetricsForDpi)
+        return getSystemMetricsForDpi(index, dpi);
+    return MulDiv(GetSystemMetrics(index), int(dpi), systemDpi());
+}
+
+static bool scrollBarMetricsForDpi(NONCLIENTMETRICS *ncm, UINT dpi)
+{
+    static const auto systemParametersInfoForDpi = reinterpret_cast<decltype(&::SystemParametersInfoForDpi)>(
+            resolveUser32("SystemParametersInfoForDpi"));
+    if (systemParametersInfoForDpi)
+        return systemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm->cbSize, ncm, 0, dpi);
+    if (!SystemParametersInfo(SPI_GETNONCLIENTMETRICS, ncm->cbSize, ncm, 0))
+        return false;
+    ncm->iScrollWidth = MulDiv(ncm->iScrollWidth, int(dpi), systemDpi());
+    ncm->iScrollHeight = MulDiv(ncm->iScrollHeight, int(dpi), systemDpi());
+    return true;
+}
+#endif // Q_OS_WIN
+
 int QWindowsStylePrivate::pixelMetricFromSystemDp(QStyle::PixelMetric pm, const QStyleOption *, const QWidget *widget)
 {
 #if defined(Q_OS_WIN)
@@ -267,27 +312,27 @@ int QWindowsStylePrivate::pixelMetricFromSystemDp(QStyle::PixelMetric pm, const 
 
     switch (pm) {
     case QStyle::PM_DockWidgetFrameWidth:
-        return GetSystemMetricsForDpi(SM_CXFRAME, dpi);
+        return systemMetricsForDpi(SM_CXFRAME, dpi);
 
     case QStyle::PM_TitleBarHeight: {
         const int resizeBorderThickness =
-            GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            systemMetricsForDpi(SM_CXSIZEFRAME, dpi) + systemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
         if (widget && (widget->windowType() == Qt::Tool))
-            return GetSystemMetricsForDpi(SM_CYSMCAPTION, dpi) + resizeBorderThickness;
-        return GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + resizeBorderThickness;
+            return systemMetricsForDpi(SM_CYSMCAPTION, dpi) + resizeBorderThickness;
+        return systemMetricsForDpi(SM_CYCAPTION, dpi) + resizeBorderThickness;
     }
 
     case QStyle::PM_ScrollBarExtent:
         {
             NONCLIENTMETRICS ncm;
             ncm.cbSize = sizeof(NONCLIENTMETRICS);
-            if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(NONCLIENTMETRICS), &ncm, 0, dpi))
+            if (scrollBarMetricsForDpi(&ncm, dpi))
                 return qMax(ncm.iScrollHeight, ncm.iScrollWidth);
         }
         break;
 
     case  QStyle::PM_MdiSubWindowFrameWidth:
-        return GetSystemMetricsForDpi(SM_CYFRAME, dpi);
+        return systemMetricsForDpi(SM_CYFRAME, dpi);
 
     default:
         break;
