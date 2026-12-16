@@ -223,8 +223,14 @@ static bool qt_append_thread_name_to(QString &message)
 #elif defined(Q_OS_WIN)
 static bool qt_append_thread_name_to(QString &message)
 {
+    // GetThreadDescription is Windows 10 1607+, and only in kernelbase.dll on 1607
+    static const auto getThreadDescription = reinterpret_cast<decltype(&GetThreadDescription)>(
+            QFunctionPointer(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"),
+                                            "GetThreadDescription")));
+    if (!getThreadDescription)
+        return false;
     PWSTR description = nullptr;
-    HRESULT hr = GetThreadDescription(GetCurrentThread(), &description);
+    HRESULT hr = getThreadDescription(GetCurrentThread(), &description);
     std::unique_ptr<WCHAR, decltype(&LocalFree)> descriptionOwner(description, &LocalFree);
     if (SUCCEEDED(hr)) {
         QStringView threadName(description);

@@ -376,7 +376,12 @@ void QEventDispatcherWin32Private::registerTimer(WinTimerInfo *t)
 
     if (!ok) {
         // user normal timers for (Very)CoarseTimers, or if no more multimedia timers available
-        ok = SetCoalescableTimer(internalHwnd, t->timerId, interval, nullptr, tolerance);
+        // Windows 7: SetCoalescableTimer is Windows 8+
+        static const auto setCoalescableTimer = reinterpret_cast<decltype(&SetCoalescableTimer)>(
+                QFunctionPointer(GetProcAddress(GetModuleHandleW(L"user32.dll"),
+                                                "SetCoalescableTimer")));
+        if (setCoalescableTimer)
+            ok = setCoalescableTimer(internalHwnd, t->timerId, interval, nullptr, tolerance);
     }
     if (!ok)
         ok = SetTimer(internalHwnd, t->timerId, interval, nullptr);

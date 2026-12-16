@@ -59,10 +59,22 @@ static QString qSystemDirectory()
     return result;
 }
 
+static bool hasLoadLibrarySearchFlags()
+{
+    // Windows 7 only has LOAD_LIBRARY_SEARCH_* with KB2533623, which also adds AddDllDirectory
+    static const bool result =
+            ::GetProcAddress(::GetModuleHandleW(L"kernel32.dll"), "AddDllDirectory") != nullptr;
+    return result;
+}
+
 HINSTANCE QSystemLibrary::load(const wchar_t *libraryName, bool onlySystemDirectory /* = true */)
 {
-    if (onlySystemDirectory)
-        return ::LoadLibraryExW(libraryName, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (onlySystemDirectory) {
+        if (hasLoadLibrarySearchFlags())
+            return ::LoadLibraryExW(libraryName, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        const QString fullPath = qSystemDirectory() + u'\\' + QString::fromWCharArray(libraryName);
+        return ::LoadLibraryExW(qt_castToWchar(fullPath), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
 
     QStringList searchOrder;
 

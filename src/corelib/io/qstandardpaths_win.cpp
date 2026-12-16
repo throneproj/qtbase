@@ -15,6 +15,7 @@
 #include <shlobj.h>
 #include <intshcut.h>
 #include <qvarlengtharray.h>
+#include <private/quniquehandle_types_p.h>
 
 #ifndef QT_NO_STANDARDPATHS
 
@@ -62,12 +63,20 @@ static inline void appendTestMode(QString &path)
 static bool isProcessLowIntegrity()
 {
     // same as GetCurrentProcessToken()
-    const auto process_token = HANDLE(quintptr(-4));
+    auto process_token = HANDLE(quintptr(-4));
+    QUniqueWin32NullHandle opened_token;
 
     QVarLengthArray<char,256> token_info_buf(256);
     auto* token_info = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(token_info_buf.data());
     DWORD token_info_length = token_info_buf.size();
     if (!GetTokenInformation(process_token, TokenIntegrityLevel, token_info, token_info_length, &token_info_length)) {
+        if (GetLastError() == ERROR_INVALID_HANDLE) {
+            // Windows 7: token pseudo handles are Windows 8+
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &opened_token))
+                return false;
+            process_token = opened_token.get();
+            token_info_length = token_info_buf.size();
+        }
         // grow buffer and retry GetTokenInformation
         token_info_buf.resize(token_info_length);
         token_info = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(token_info_buf.data());

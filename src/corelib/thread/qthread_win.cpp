@@ -153,6 +153,40 @@ QAbstractEventDispatcher *QThreadPrivate::createEventDispatcher(QThreadData *dat
 
 #if QT_CONFIG(thread)
 
+#if defined(Q_CC_MSVC)
+static void raiseThreadNameException(const char *name)
+{
+    struct {
+        DWORD type;
+        LPCSTR name;
+        DWORD threadId;
+        DWORD flags;
+    } info = { 0x1000, name, DWORD(-1), 0 };
+    __try {
+        RaiseException(0x406D1388, 0, sizeof(info) / sizeof(ULONG_PTR),
+                       reinterpret_cast<const ULONG_PTR *>(&info));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+#endif
+
+static void setCurrentThreadName(const QString &name)
+{
+    // SetThreadDescription is Windows 10 1607+, and only in kernelbase.dll on 1607
+    static const auto setThreadDescription = reinterpret_cast<decltype(&SetThreadDescription)>(
+            QFunctionPointer(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"),
+                                            "SetThreadDescription")));
+    if (setThreadDescription) {
+        setThreadDescription(GetCurrentThread(), reinterpret_cast<const wchar_t *>(name.utf16()));
+        return;
+    }
+#if defined(Q_CC_MSVC)
+    // older Windows: the exception debuggers took thread names from before
+    if (IsDebuggerPresent())
+        raiseThreadNameException(name.toLocal8Bit().constData());
+#endif
+}
+
 unsigned int __stdcall QT_ENSURE_STACK_ALIGNED_FOR_SSE QThreadPrivate::start(void *arg) noexcept
 {
     QThread *thr = reinterpret_cast<QThread *>(arg);
@@ -182,21 +216,7 @@ unsigned int __stdcall QT_ENSURE_STACK_ALIGNED_FOR_SSE QThreadPrivate::start(voi
     QString threadName = std::exchange(thr->d_func()->objectName, {});
     if (Q_LIKELY(threadName.isEmpty()))
         threadName = QString::fromUtf8(thr->metaObject()->className());
-#ifndef QT_WIN_SERVER_2016_COMPAT
-    SetThreadDescription(GetCurrentThread(), reinterpret_cast<const wchar_t *>(threadName.utf16()));
-#else
-    HMODULE kernelbase = GetModuleHandleW(L"kernelbase.dll");
-    if (kernelbase != NULL) {
-        typedef HRESULT (WINAPI *DESCFUNC)(HANDLE, PCWSTR);
-
-        DESCFUNC setThreadDescription =
-            (DESCFUNC)GetProcAddress(kernelbase, "SetThreadDescription");
-        if (setThreadDescription != NULL) {
-            setThreadDescription(GetCurrentThread(),
-                                 reinterpret_cast<const wchar_t *>(threadName.utf16()));
-        }
-    }
-#endif
+    setCurrentThreadName(threadName);
 
     emit thr->started(QThread::QPrivateSignal());
     QThread::setTerminationEnabled(true);
@@ -232,8 +252,14 @@ void QThreadPrivate::setQualityOfServiceLevel(QThread::QualityOfService qosLevel
         state.StateMask = 0; // Ask to disable throttling
         break;
     }
-    if (!SetThreadInformation(::GetCurrentThread(), THREAD_INFORMATION_CLASS::ThreadPowerThrottling,
-                              &state, sizeof(state))) {
+    // Windows 7: SetThreadInformation is Windows 8+
+    static const auto setThreadInformation = reinterpret_cast<decltype(&SetThreadInformation)>(
+            QFunctionPointer(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                                            "SetThreadInformation")));
+    if (setThreadInformation
+        && !setThreadInformation(::GetCurrentThread(),
+                                 THREAD_INFORMATION_CLASS::ThreadPowerThrottling, &state,
+                                 sizeof(state))) {
         qErrnoWarning("Failed to set thread power throttling state");
     }
 #endif

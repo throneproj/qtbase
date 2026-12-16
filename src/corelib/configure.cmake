@@ -848,14 +848,16 @@ qt_feature("icu" PRIVATE
 )
 qt_feature("winsdkicu" PRIVATE
     LABEL "ICU (Windows SDK)"
-    AUTODETECT WIN32
+    # icuuc.dll and icuin.dll are Windows 10 1703+ and are imported at load time
+    AUTODETECT OFF
     CONDITION TEST_winsdkicu
     DISABLE QT_FEATURE_icu
 )
 qt_feature("windows-ioring" PRIVATE
     LABEL "Windows I/O Ring"
     AUTODETECT WIN32
-    CONDITION TEST_windows_ioring
+    # qioring_win.cpp assumes 64-bit
+    CONDITION TEST_windows_ioring AND CMAKE_SIZEOF_VOID_P EQUAL 8
 )
 qt_feature("windows-ioring-skip-builder-param-checks" PRIVATE
     LABEL "Windows I/O Ring IORING_CREATE_SKIP_BUILDER_PARAM_CHECKS"

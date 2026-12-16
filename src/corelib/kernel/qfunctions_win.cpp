@@ -62,8 +62,14 @@ bool qt_win_hasPackageIdentity()
 {
 #if defined(HAS_APPMODEL)
     static const bool hasPackageIdentity = []() {
+        // Windows 7: GetCurrentPackageFullName is Windows 8+, and without it there is no package
+        const auto getCurrentPackageFullName = reinterpret_cast<decltype(&GetCurrentPackageFullName)>(
+                QFunctionPointer(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                                                "GetCurrentPackageFullName")));
+        if (!getCurrentPackageFullName)
+            return false;
         UINT32 length = 0;
-        switch (const auto result = GetCurrentPackageFullName(&length, nullptr)) {
+        switch (const auto result = getCurrentPackageFullName(&length, nullptr)) {
         case ERROR_INSUFFICIENT_BUFFER:
             return true;
         case APPMODEL_ERROR_NO_PACKAGE:

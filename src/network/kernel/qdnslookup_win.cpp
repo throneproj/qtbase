@@ -118,6 +118,28 @@ static DNS_STATUS sendAlternate(QDnsLookupRunnable *self, QDnsLookupReply *reply
     return DnsExtractRecordsFromMessage_W(response, replyBuffer.size(), &results->pQueryRecords);
 }
 
+static DNS_STATUS sendStandard(PDNS_QUERY_REQUEST request, PDNS_QUERY_RESULT results,
+                               const QHostAddress &nameserver, quint16 port)
+{
+    static const auto dnsQueryEx = reinterpret_cast<decltype(&DnsQueryEx)>(
+            QFunctionPointer(GetProcAddress(GetModuleHandleW(L"dnsapi.dll"), "DnsQueryEx")));
+    if (dnsQueryEx)
+        return dnsQueryEx(request, results, nullptr);
+
+    // Windows 7: DnsQueryEx is Windows 8+, DnsQuery only takes IPv4 servers on port 53
+    IP4_ARRAY servers = {};
+    if (!nameserver.isNull()) {
+        bool isIPv4 = false;
+        const quint32 address = nameserver.toIPv4Address(&isIPv4);
+        if (!isIPv4 || port != DnsPort)
+            return ERROR_NOT_SUPPORTED;
+        servers.AddrCount = 1;
+        servers.AddrArray[0] = htonl(address);
+    }
+    return DnsQuery_W(request->QueryName, request->QueryType, DWORD(request->QueryOptions),
+                      nameserver.isNull() ? nullptr : &servers, &results->pQueryRecords, nullptr);
+}
+
 void QDnsLookupRunnable::query(QDnsLookupReply *reply)
 {
     // Perform DNS query.
@@ -145,7 +167,7 @@ void QDnsLookupRunnable::query(QDnsLookupReply *reply)
     DNS_STATUS status = ERROR_INVALID_PARAMETER;
     switch (protocol) {
     case QDnsLookup::Standard:
-        status = DnsQueryEx(&request, &results, nullptr);
+        status = sendStandard(&request, &results, nameserver, port);
         break;
     case QDnsLookup::DnsOverTls:
         status = sendAlternate(this, reply, &request, &results);
