@@ -15,6 +15,7 @@
 #define STRICT_TYPED_ITEMIDS
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <shellscalingapi.h>
 
 QT_BEGIN_NAMESPACE
 
@@ -46,6 +47,49 @@ struct QWindowsContextPrivate;
 class QPoint;
 class QKeyEvent;
 class QPointingDevice;
+
+// Entry points that Windows 7 lacks, resolved at run time
+struct QWindowsUser32DLL
+{
+    QWindowsUser32DLL();
+    bool supportsPointerApi() const;
+
+    // Windows 8
+    decltype(&::GetPointerType) getPointerType = nullptr;
+    decltype(&::GetPointerInfo) getPointerInfo = nullptr;
+    decltype(&::GetPointerDeviceRects) getPointerDeviceRects = nullptr;
+    decltype(&::GetPointerFrameTouchInfo) getPointerFrameTouchInfo = nullptr;
+    decltype(&::GetPointerFrameTouchInfoHistory) getPointerFrameTouchInfoHistory = nullptr;
+    decltype(&::GetPointerPenInfo) getPointerPenInfo = nullptr;
+    decltype(&::GetPointerPenInfoHistory) getPointerPenInfoHistory = nullptr;
+    decltype(&::SkipPointerFrameMessages) skipPointerFrameMessages = nullptr;
+    decltype(&::GetDisplayAutoRotationPreferences) getDisplayAutoRotationPreferences = nullptr;
+    decltype(&::SetDisplayAutoRotationPreferences) setDisplayAutoRotationPreferences = nullptr;
+
+    // Windows 10
+    decltype(&::AdjustWindowRectExForDpi) adjustWindowRectExForDpi = nullptr;
+    decltype(&::AreDpiAwarenessContextsEqual) areDpiAwarenessContextsEqual = nullptr;
+    decltype(&::EnableNonClientDpiScaling) enableNonClientDpiScaling = nullptr;
+    decltype(&::GetDpiForSystem) getDpiForSystem = nullptr;
+    decltype(&::GetDpiForWindow) getDpiForWindow = nullptr;
+    decltype(&::GetSystemMetricsForDpi) getSystemMetricsForDpi = nullptr;
+    decltype(&::GetThreadDpiAwarenessContext) getThreadDpiAwarenessContext = nullptr;
+    decltype(&::GetWindowDpiAwarenessContext) getWindowDpiAwarenessContext = nullptr;
+    decltype(&::IsValidDpiAwarenessContext) isValidDpiAwarenessContext = nullptr;
+    decltype(&::SetProcessDpiAwarenessContext) setProcessDpiAwarenessContext = nullptr;
+    decltype(&::SystemParametersInfoForDpi) systemParametersInfoForDpi = nullptr;
+};
+
+struct QWindowsShcoreDLL
+{
+    QWindowsShcoreDLL();
+
+    // Windows 8.1
+    decltype(&::GetDpiForMonitor) getDpiForMonitor = nullptr;
+    decltype(&::GetProcessDpiAwareness) getProcessDpiAwareness = nullptr;
+    decltype(&::SetProcessDpiAwareness) setProcessDpiAwareness = nullptr;
+};
+
 class QWindowsContext
 {
     Q_DISABLE_COPY_MOVE(QWindowsContext)
@@ -114,6 +158,14 @@ public:
     static bool setProcessDpiAwareness(QtWindows::DpiAwareness dpiAwareness);
     static QtWindows::DpiAwareness processDpiAwareness();
     static QtWindows::DpiAwareness windowDpiAwareness(HWND hwnd);
+
+    static const QWindowsUser32DLL &user32dll();
+    static const QWindowsShcoreDLL &shcoredll();
+
+    static UINT dpiForSystem();
+    static UINT dpiForWindow(HWND hwnd);
+    static HRESULT dpiForMonitor(HMONITOR monitor, MONITOR_DPI_TYPE dpiType, UINT *dpiX, UINT *dpiY);
+    static int systemMetricsForDpi(int index, UINT dpi);
 
     void setDetectAltGrModifier(bool a);
 

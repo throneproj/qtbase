@@ -28,6 +28,7 @@
 #include "qwindowsscreen.h"
 #include "qwindowstheme.h"
 #include "qwindowswindowclassregistry.h"
+#include "vxkex.h"
 
 #include <QtGui/qwindow.h>
 #include <qpa/qwindowsysteminterface.h>
@@ -48,6 +49,7 @@
 #  include <QtCore/private/qfactorycacheregistration_p.h>
 #endif
 #include <QtCore/private/qsystemerror_p.h>
+#include <QtCore/private/qsystemlibrary_p.h>
 #include <QtCore/private/quniquehandle_types_windows_p.h>
 
 #include <QtGui/private/qwindowsguieventdispatcher_p.h>
@@ -330,21 +332,124 @@ void QWindowsContext::setDetectAltGrModifier(bool a)
     d->m_keyMapper.setDetectAltGrModifier(a);
 }
 
+template <typename Function>
+static inline void resolveFunction(HMODULE module, const char *name, Function *function)
+{
+    *function = reinterpret_cast<Function>(
+        reinterpret_cast<QFunctionPointer>(GetProcAddress(module, name)));
+}
+
+QWindowsUser32DLL::QWindowsUser32DLL()
+{
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    resolveFunction(user32, "GetPointerType", &getPointerType);
+    resolveFunction(user32, "GetPointerInfo", &getPointerInfo);
+    resolveFunction(user32, "GetPointerDeviceRects", &getPointerDeviceRects);
+    resolveFunction(user32, "GetPointerFrameTouchInfo", &getPointerFrameTouchInfo);
+    resolveFunction(user32, "GetPointerFrameTouchInfoHistory", &getPointerFrameTouchInfoHistory);
+    resolveFunction(user32, "GetPointerPenInfo", &getPointerPenInfo);
+    resolveFunction(user32, "GetPointerPenInfoHistory", &getPointerPenInfoHistory);
+    resolveFunction(user32, "SkipPointerFrameMessages", &skipPointerFrameMessages);
+    resolveFunction(user32, "GetDisplayAutoRotationPreferences", &getDisplayAutoRotationPreferences);
+    resolveFunction(user32, "SetDisplayAutoRotationPreferences", &setDisplayAutoRotationPreferences);
+    resolveFunction(user32, "AdjustWindowRectExForDpi", &adjustWindowRectExForDpi);
+    resolveFunction(user32, "AreDpiAwarenessContextsEqual", &areDpiAwarenessContextsEqual);
+    resolveFunction(user32, "EnableNonClientDpiScaling", &enableNonClientDpiScaling);
+    resolveFunction(user32, "GetDpiForSystem", &getDpiForSystem);
+    resolveFunction(user32, "GetDpiForWindow", &getDpiForWindow);
+    resolveFunction(user32, "GetSystemMetricsForDpi", &getSystemMetricsForDpi);
+    resolveFunction(user32, "GetThreadDpiAwarenessContext", &getThreadDpiAwarenessContext);
+    resolveFunction(user32, "GetWindowDpiAwarenessContext", &getWindowDpiAwarenessContext);
+    resolveFunction(user32, "IsValidDpiAwarenessContext", &isValidDpiAwarenessContext);
+    resolveFunction(user32, "SetProcessDpiAwarenessContext", &setProcessDpiAwarenessContext);
+    resolveFunction(user32, "SystemParametersInfoForDpi", &systemParametersInfoForDpi);
+}
+
+bool QWindowsUser32DLL::supportsPointerApi() const
+{
+    return getPointerType && getPointerInfo && getPointerDeviceRects && getPointerFrameTouchInfo
+        && getPointerFrameTouchInfoHistory && getPointerPenInfo && getPointerPenInfoHistory
+        && skipPointerFrameMessages;
+}
+
+QWindowsShcoreDLL::QWindowsShcoreDLL()
+{
+    // Windows 7/8: no shcore.dll, or one without these
+    if (const HMODULE shcore = QSystemLibrary::load(L"shcore")) {
+        resolveFunction(shcore, "GetDpiForMonitor", &getDpiForMonitor);
+        resolveFunction(shcore, "GetProcessDpiAwareness", &getProcessDpiAwareness);
+        resolveFunction(shcore, "SetProcessDpiAwareness", &setProcessDpiAwareness);
+    }
+}
+
+const QWindowsUser32DLL &QWindowsContext::user32dll()
+{
+    static const QWindowsUser32DLL result;
+    return result;
+}
+
+const QWindowsShcoreDLL &QWindowsContext::shcoredll()
+{
+    static const QWindowsShcoreDLL result;
+    return result;
+}
+
+UINT QWindowsContext::dpiForSystem()
+{
+    if (const auto getDpiForSystem = user32dll().getDpiForSystem)
+        return getDpiForSystem();
+    return vxkex::GetDpiForSystem();
+}
+
+UINT QWindowsContext::dpiForWindow(HWND hwnd)
+{
+    if (const auto getDpiForWindow = user32dll().getDpiForWindow)
+        return getDpiForWindow(hwnd);
+    // Windows 8.1: the DPI of the monitor the window is on
+    if (shcoredll().getDpiForMonitor && IsWindow(hwnd)) {
+        UINT dpiX;
+        UINT dpiY;
+        if (SUCCEEDED(shcoredll().getDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                                                   MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
+            return dpiX;
+        }
+    }
+    return vxkex::GetDpiForWindow(hwnd);
+}
+
+HRESULT QWindowsContext::dpiForMonitor(HMONITOR monitor, MONITOR_DPI_TYPE dpiType,
+                                       UINT *dpiX, UINT *dpiY)
+{
+    if (const auto getDpiForMonitor = shcoredll().getDpiForMonitor)
+        return getDpiForMonitor(monitor, dpiType, dpiX, dpiY);
+    return vxkex::GetDpiForMonitor(monitor, dpiType, dpiX, dpiY);
+}
+
+int QWindowsContext::systemMetricsForDpi(int index, UINT dpi)
+{
+    if (const auto getSystemMetricsForDpi = user32dll().getSystemMetricsForDpi)
+        return getSystemMetricsForDpi(index, dpi);
+    return vxkex::GetSystemMetricsForDpi(index, dpi);
+}
+
 [[nodiscard]] static inline QtWindows::DpiAwareness
     dpiAwarenessContextToQtDpiAwareness(DPI_AWARENESS_CONTEXT context)
 {
-    // IsValidDpiAwarenessContext() will handle the NULL pointer case.
-    if (!IsValidDpiAwarenessContext(context))
+    const QWindowsUser32DLL &user32 = QWindowsContext::user32dll();
+    if (!user32.isValidDpiAwarenessContext || !user32.areDpiAwarenessContextsEqual)
         return QtWindows::DpiAwareness::Invalid;
-    if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED))
+    // IsValidDpiAwarenessContext() will handle the NULL pointer case.
+    if (!user32.isValidDpiAwarenessContext(context))
+        return QtWindows::DpiAwareness::Invalid;
+    if (user32.areDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED))
         return QtWindows::DpiAwareness::Unaware_GdiScaled;
-    if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+    if (user32.areDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
         return QtWindows::DpiAwareness::PerMonitorVersion2;
-    if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))
+    if (user32.areDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))
         return QtWindows::DpiAwareness::PerMonitor;
-    if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE))
+    if (user32.areDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE))
         return QtWindows::DpiAwareness::System;
-    if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE))
+    if (user32.areDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE))
         return QtWindows::DpiAwareness::Unaware;
     return QtWindows::DpiAwareness::Invalid;
 }
@@ -353,7 +458,11 @@ QtWindows::DpiAwareness QWindowsContext::windowDpiAwareness(HWND hwnd)
 {
     if (!hwnd)
         return QtWindows::DpiAwareness::Invalid;
-    const auto context = GetWindowDpiAwarenessContext(hwnd);
+    const auto getWindowDpiAwarenessContext = user32dll().getWindowDpiAwarenessContext;
+    // Before Windows 10 1607, windows have the DPI awareness of the process
+    if (!getWindowDpiAwarenessContext)
+        return IsWindow(hwnd) ? processDpiAwareness() : QtWindows::DpiAwareness::Invalid;
+    const auto context = getWindowDpiAwarenessContext(hwnd);
     return dpiAwarenessContextToQtDpiAwareness(context);
 }
 
@@ -366,8 +475,28 @@ QtWindows::DpiAwareness QWindowsContext::processDpiAwareness()
     // return the default DPI_AWARENESS_CONTEXT for the process if
     // SetThreadDpiAwarenessContext() was never called. So we can use
     // it as an equivalent.
-    const auto context = GetThreadDpiAwarenessContext();
-    return dpiAwarenessContextToQtDpiAwareness(context);
+    if (const auto getThreadDpiAwarenessContext = user32dll().getThreadDpiAwarenessContext) {
+        const auto context = getThreadDpiAwarenessContext();
+        return dpiAwarenessContextToQtDpiAwareness(context);
+    }
+    // Windows 8.1, 10 before 1607
+    if (const auto getProcessDpiAwareness = shcoredll().getProcessDpiAwareness) {
+        PROCESS_DPI_AWARENESS awareness;
+        if (FAILED(getProcessDpiAwareness(nullptr, &awareness)))
+            return QtWindows::DpiAwareness::Invalid;
+        switch (awareness) {
+        case PROCESS_DPI_UNAWARE:
+            return QtWindows::DpiAwareness::Unaware;
+        case PROCESS_SYSTEM_DPI_AWARE:
+            return QtWindows::DpiAwareness::System;
+        case PROCESS_PER_MONITOR_DPI_AWARE:
+            return QtWindows::DpiAwareness::PerMonitor;
+        }
+        return QtWindows::DpiAwareness::Invalid;
+    }
+    // Windows 7/8
+    return IsProcessDPIAware() ? QtWindows::DpiAwareness::System
+                               : QtWindows::DpiAwareness::Unaware;
 }
 
 [[nodiscard]] static inline DPI_AWARENESS_CONTEXT
@@ -420,6 +549,53 @@ QDebug operator<<(QDebug d, QtWindows::DpiAwareness dpiAwareness)
 }
 #endif
 
+// Before Windows 10 1703: per-monitor v2 and GDI scaling do not exist, and
+// Windows 7/8 can only make a process system DPI aware.
+static bool setLegacyProcessDpiAwareness(QtWindows::DpiAwareness dpiAwareness)
+{
+    const auto setProcessDpiAwareness = QWindowsContext::shcoredll().setProcessDpiAwareness;
+    PROCESS_DPI_AWARENESS awareness = PROCESS_DPI_UNAWARE;
+    switch (dpiAwareness) {
+    case QtWindows::DpiAwareness::Invalid:
+        qCWarning(lcQpaWindow) << dpiAwareness << "is not supported by current system.";
+        return false;
+    case QtWindows::DpiAwareness::Unaware:
+    case QtWindows::DpiAwareness::Unaware_GdiScaled:
+        dpiAwareness = QtWindows::DpiAwareness::Unaware;
+        break;
+    case QtWindows::DpiAwareness::System:
+        awareness = PROCESS_SYSTEM_DPI_AWARE;
+        break;
+    case QtWindows::DpiAwareness::PerMonitor:
+    case QtWindows::DpiAwareness::PerMonitorVersion2:
+        dpiAwareness = setProcessDpiAwareness ? QtWindows::DpiAwareness::PerMonitor
+                                              : QtWindows::DpiAwareness::System;
+        awareness = PROCESS_PER_MONITOR_DPI_AWARE;
+        break;
+    }
+    if (QWindowsContext::processDpiAwareness() == dpiAwareness)
+        return true;
+    if (setProcessDpiAwareness) {
+        const HRESULT hr = setProcessDpiAwareness(awareness);
+        if (FAILED(hr)) {
+            qCWarning(lcQpaWindow).noquote().nospace()
+                << "SetProcessDpiAwareness() failed: " << QSystemError::windowsComString(hr);
+            return false;
+        }
+        return true;
+    }
+    if (dpiAwareness != QtWindows::DpiAwareness::System) {
+        qCWarning(lcQpaWindow) << dpiAwareness << "is not supported by current system.";
+        return false;
+    }
+    if (!SetProcessDPIAware()) {
+        qCWarning(lcQpaWindow).noquote().nospace()
+            << "SetProcessDPIAware() failed: " << QSystemError::windowsString();
+        return false;
+    }
+    return true;
+}
+
 bool QWindowsContext::setProcessDpiAwareness(QtWindows::DpiAwareness dpiAwareness)
 {
     qCDebug(lcQpaWindow) << __FUNCTION__ << dpiAwareness;
@@ -429,12 +605,15 @@ bool QWindowsContext::setProcessDpiAwareness(QtWindows::DpiAwareness dpiAwarenes
     });
     if (processDpiAwareness() == dpiAwareness)
         return true;
+    const QWindowsUser32DLL &user32 = user32dll();
+    if (!user32.setProcessDpiAwarenessContext || !user32.isValidDpiAwarenessContext)
+        return setLegacyProcessDpiAwareness(dpiAwareness);
     const auto context = qtDpiAwarenessToDpiAwarenessContext(dpiAwareness);
-    if (!IsValidDpiAwarenessContext(context)) {
+    if (!user32.isValidDpiAwarenessContext(context)) {
         qCWarning(lcQpaWindow) << dpiAwareness << "is not supported by current system.";
         return false;
     }
-    if (!SetProcessDpiAwarenessContext(context)) {
+    if (!user32.setProcessDpiAwarenessContext(context)) {
         qCWarning(lcQpaWindow).noquote().nospace()
             << "SetProcessDpiAwarenessContext() failed: "
             << QSystemError::windowsString()
@@ -715,8 +894,10 @@ void QWindowsContext::forceNcCalcSize(HWND hwnd)
 bool QWindowsContext::systemParametersInfo(unsigned action, unsigned param, void *out,
                                            unsigned dpi)
 {
+    const auto systemParametersInfoForDpi = user32dll().systemParametersInfoForDpi
+        ? user32dll().systemParametersInfoForDpi : vxkex::SystemParametersInfoForDpi;
     const BOOL result = dpi != 0
-        ? SystemParametersInfoForDpi(action, param, out, 0, dpi)
+        ? systemParametersInfoForDpi(action, param, out, 0, dpi)
         : SystemParametersInfo(action, param, out, 0);
     return result == TRUE;
 }
@@ -763,6 +944,10 @@ bool QWindowsContext::shouldHaveNonClientDpiScaling(const QWindow *window)
     if (QWindowsContextPrivate::m_v2DpiAware)
         return true;
 
+    // Before Windows 10 1607 the non-client area cannot be DPI-scaled
+    if (!user32dll().enableNonClientDpiScaling)
+        return false;
+
     return window->isTopLevel()
         && !window->property(QWindowsWindow::embeddedNativeParentHandleProperty).isValid()
 #if QT_CONFIG(opengl) // /QTBUG-62901, EnableNonClientDpiScaling has problems with GL
@@ -803,8 +988,10 @@ static inline bool isInputMessage(UINT m)
 static bool enableNonClientDpiScaling(HWND hwnd)
 {
     bool result = false;
-    if (QWindowsContext::windowDpiAwareness(hwnd) == QtWindows::DpiAwareness::PerMonitor) {
-        result = EnableNonClientDpiScaling(hwnd) != FALSE;
+    const auto enableDpiScaling = QWindowsContext::user32dll().enableNonClientDpiScaling;
+    if (enableDpiScaling
+        && QWindowsContext::windowDpiAwareness(hwnd) == QtWindows::DpiAwareness::PerMonitor) {
+        result = enableDpiScaling(hwnd) != FALSE;
         if (!result) {
             const DWORD errorCode = GetLastError();
             qErrnoWarning(int(errorCode), "EnableNonClientDpiScaling() failed for HWND %p (%lu)",

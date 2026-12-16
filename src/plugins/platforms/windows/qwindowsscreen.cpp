@@ -109,7 +109,7 @@ static inline QDpi monitorDPI(HMONITOR hMonitor)
 {
     UINT dpiX;
     UINT dpiY;
-    if (SUCCEEDED(GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
+    if (SUCCEEDED(QWindowsContext::dpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
         return QDpi(dpiX, dpiY);
     return {0, 0};
 }
@@ -822,7 +822,10 @@ bool QWindowsScreen::setOrientationPreference(Qt::ScreenOrientation o)
         orientationPreference = ORIENTATION_PREFERENCE_LANDSCAPE_FLIPPED;
         break;
     }
-    result = SetDisplayAutoRotationPreferences(orientationPreference);
+    if (const auto setDisplayAutoRotationPreferences =
+            QWindowsContext::user32dll().setDisplayAutoRotationPreferences) {
+        result = setDisplayAutoRotationPreferences(orientationPreference);
+    }
     return result;
 }
 
@@ -830,7 +833,10 @@ Qt::ScreenOrientation QWindowsScreen::orientationPreference()
 {
     Qt::ScreenOrientation result = Qt::PrimaryOrientation;
     ORIENTATION_PREFERENCE orientationPreference = ORIENTATION_PREFERENCE_NONE;
-    if (GetDisplayAutoRotationPreferences(&orientationPreference)) {
+    const auto getDisplayAutoRotationPreferences =
+        QWindowsContext::user32dll().getDisplayAutoRotationPreferences;
+    if (getDisplayAutoRotationPreferences
+        && getDisplayAutoRotationPreferences(&orientationPreference)) {
         switch (orientationPreference) {
         case ORIENTATION_PREFERENCE_NONE:
             break;

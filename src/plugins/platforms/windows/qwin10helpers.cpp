@@ -5,6 +5,7 @@
 #include "qwin10helpers.h"
 
 #include <QtCore/qdebug.h>
+#include <QtCore/private/qsystemlibrary_p.h>
 #include <winstring.h>
 #include <roapi.h>
 
@@ -61,24 +62,47 @@ public:
 
 QT_BEGIN_NAMESPACE
 
+namespace {
+// Windows 7 has no combase.dll
+struct QWindowsComBaseDLL
+{
+    QWindowsComBaseDLL()
+    {
+        if (const HMODULE combase = QSystemLibrary::load(L"combase")) {
+            windowsCreateStringReference = reinterpret_cast<decltype(windowsCreateStringReference)>(
+                QFunctionPointer(GetProcAddress(combase, "WindowsCreateStringReference")));
+            roGetActivationFactory = reinterpret_cast<decltype(roGetActivationFactory)>(
+                QFunctionPointer(GetProcAddress(combase, "RoGetActivationFactory")));
+        }
+    }
+
+    decltype(&::WindowsCreateStringReference) windowsCreateStringReference = nullptr;
+    decltype(&::RoGetActivationFactory) roGetActivationFactory = nullptr;
+};
+} // namespace
+
 // Return tablet mode, note: Does not work for GetDesktopWindow().
 bool qt_windowsIsTabletMode(HWND hwnd)
 {
     bool result = false;
 
+    static const QWindowsComBaseDLL comBase;
+    if (!comBase.windowsCreateStringReference || !comBase.roGetActivationFactory)
+        return false;
+
     const wchar_t uiViewSettingsId[] = L"Windows.UI.ViewManagement.UIViewSettings";
     HSTRING_HEADER uiViewSettingsIdRefHeader;
     HSTRING uiViewSettingsIdHs = nullptr;
     const auto uiViewSettingsIdLen = UINT32(sizeof(uiViewSettingsId) / sizeof(uiViewSettingsId[0]) - 1);
-    if (FAILED(WindowsCreateStringReference(uiViewSettingsId, uiViewSettingsIdLen, &uiViewSettingsIdRefHeader, &uiViewSettingsIdHs)))
+    if (FAILED(comBase.windowsCreateStringReference(uiViewSettingsId, uiViewSettingsIdLen, &uiViewSettingsIdRefHeader, &uiViewSettingsIdHs)))
         return false;
 
     IUIViewSettingsInterop *uiViewSettingsInterop = nullptr;
     // __uuidof(IUIViewSettingsInterop);
     const GUID uiViewSettingsInteropRefId = {0x3694dbf9, 0x8f68, 0x44be,{0x8f, 0xf5, 0x19, 0x5c, 0x98, 0xed, 0xe8, 0xa6}};
 
-    HRESULT hr = RoGetActivationFactory(uiViewSettingsIdHs, uiViewSettingsInteropRefId,
-                                                   reinterpret_cast<void **>(&uiViewSettingsInterop));
+    HRESULT hr = comBase.roGetActivationFactory(uiViewSettingsIdHs, uiViewSettingsInteropRefId,
+                                                reinterpret_cast<void **>(&uiViewSettingsInterop));
     if (FAILED(hr))
         return false;
 

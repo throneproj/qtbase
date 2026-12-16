@@ -742,14 +742,14 @@ static inline QString messageKeyText(const MSG &msg)
 
 [[nodiscard]] static inline int getTitleBarHeight(const HWND hwnd)
 {
-    const UINT dpi = GetDpiForWindow(hwnd);
-    const int captionHeight = GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
+    const UINT dpi = QWindowsContext::dpiForWindow(hwnd);
+    const int captionHeight = QWindowsContext::systemMetricsForDpi(SM_CYCAPTION, dpi);
     if (IsZoomed(hwnd))
         return captionHeight;
     // The frame height should also be taken into account if the window
     // is not maximized.
-    const int frameHeight = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
-                            + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int frameHeight = QWindowsContext::systemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                            + QWindowsContext::systemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
     return captionHeight + frameHeight;
 }
 

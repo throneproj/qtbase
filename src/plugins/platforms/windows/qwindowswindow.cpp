@@ -26,6 +26,7 @@
 #endif
 #include "qwindowswindowclassdescription.h"
 #include "qwindowswindowclassregistry.h"
+#include "vxkex.h"
 
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qscreen.h>
@@ -529,8 +530,16 @@ static void setWindowOpacity(HWND hwnd, Qt::WindowFlags flags, bool hasAlpha, bo
     // The width of the padded border will always be 0 if DWM composition is
     // disabled, but since it will always be enabled and can't be programtically
     // disabled from Windows 8, we are safe to go.
-    return GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
-           + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    return QWindowsContext::systemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+           + QWindowsContext::systemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+// Windows 7/8/8.1 frames have no invisible borders
+static bool hasInvisibleMargins()
+{
+    static const bool result =
+        QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10;
+    return result;
 }
 
 /*!
@@ -540,11 +549,13 @@ static void setWindowOpacity(HWND hwnd, Qt::WindowFlags flags, bool hasAlpha, bo
 
 static QMargins invisibleMargins(QPoint screenPoint)
 {
+    if (!hasInvisibleMargins())
+        return QMargins();
     POINT pt = {screenPoint.x(), screenPoint.y()};
     if (HMONITOR hMonitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL)) {
         UINT dpiX;
         UINT dpiY;
-        if (SUCCEEDED(GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
+        if (SUCCEEDED(QWindowsContext::dpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
             const int gap = getResizeBorderThickness(dpiX);
             return QMargins(gap, 0, gap, gap);
         }
@@ -554,7 +565,7 @@ static QMargins invisibleMargins(QPoint screenPoint)
 
 [[nodiscard]] static inline QMargins invisibleMargins(const HWND hwnd)
 {
-    const UINT dpi = GetDpiForWindow(hwnd);
+    const UINT dpi = QWindowsContext::dpiForWindow(hwnd);
     const int gap = getResizeBorderThickness(dpi);
     return QMargins(gap, 0, gap, gap);
 }
@@ -881,7 +892,7 @@ static inline int getTitleBarHeight_sys(const UINT dpi)
 {
     // According to MS design manual, it should be 32px when DPI is 96.
     return getResizeBorderThickness(dpi) +
-           ::GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
+           QWindowsContext::systemMetricsForDpi(SM_CYCAPTION, dpi);
 }
 
 QWindowsWindowData
@@ -951,7 +962,7 @@ QWindowsWindowData
                                  context->frameWidth, context->frameHeight,
                                  parentHandle, nullptr, appinst, nullptr);
 
-    const UINT dpi = ::GetDpiForWindow(result.hwnd);
+    const UINT dpi = QWindowsContext::dpiForWindow(result.hwnd);
     const int titleBarHeight = getTitleBarHeight_sys(dpi);
     result.hwndTitlebar = CreateWindowEx(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                                          classTitleBarNameUtf16, classTitleBarNameUtf16,
@@ -1119,7 +1130,9 @@ QMargins QWindowsGeometryHint::frame(const QWindow *w, DWORD style, DWORD exStyl
         return {};
     RECT rect = {0,0,0,0};
     style &= ~DWORD(WS_OVERLAPPED); // Not permitted, see docs.
-    if (AdjustWindowRectExForDpi(&rect, style, FALSE, exStyle, unsigned(qRound(dpi))) == FALSE) {
+    const auto adjustWindowRectExForDpi = QWindowsContext::user32dll().adjustWindowRectExForDpi
+        ? QWindowsContext::user32dll().adjustWindowRectExForDpi : vxkex::AdjustWindowRectExForDpi;
+    if (adjustWindowRectExForDpi(&rect, style, FALSE, exStyle, unsigned(qRound(dpi))) == FALSE) {
         qErrnoWarning("%s: AdjustWindowRectExForDpi failed", __FUNCTION__);
     }
     const QMargins result(qAbs(rect.left), qAbs(rect.top),
@@ -1680,7 +1693,7 @@ void QWindowsWindow::initialize()
         && creationContext->requestedGeometryIn != obtainedGeometry) {
         QWindowSystemInterface::handleGeometryChange<QWindowSystemInterface::SynchronousDelivery>(w, obtainedGeometry);
     }
-    QWindowsWindow::setSavedDpi(GetDpiForWindow(handle()));
+    QWindowsWindow::setSavedDpi(QWindowsContext::dpiForWindow(handle()));
 }
 
 QSurfaceFormat QWindowsWindow::format() const
@@ -2204,7 +2217,7 @@ void QWindowsWindow::handleDpiChanged(HWND hwnd, WPARAM wParam, LPARAM lParam)
 
 void QWindowsWindow::handleDpiChangedAfterParent(HWND hwnd)
 {
-    const UINT dpi = GetDpiForWindow(hwnd);
+    const UINT dpi = QWindowsContext::dpiForWindow(hwnd);
     const qreal scale = dpiRelativeScale(dpi);
     setSavedDpi(dpi);
 
@@ -3085,7 +3098,7 @@ void QWindowsWindow::calculateFullFrameMargins()
 QMargins QWindowsWindow::frameMargins() const
 {
     QMargins result = fullFrameMargins();
-    if (isTopLevel() && m_data.hasFrame)
+    if (isTopLevel() && m_data.hasFrame && hasInvisibleMargins())
         result -= invisibleMargins(m_data.hwnd);
     return result;
 }
@@ -3625,6 +3638,11 @@ void QWindowsWindow::updateCustomTitlebar()
     int buttons = 1;
     const QString assetFontName = isWindows11orAbove ? QStringLiteral("Segoe Fluent Icons") : QStringLiteral("Segoe MDL2 Assets");
     QFont assetFont = QFont(assetFontName, factor * 7);
+    // Windows 7/8/8.1 have neither Segoe icon font, the application may register a fallback
+    assetFont.setFamilies({ assetFontName,
+                            isWindows11orAbove ? QStringLiteral("Segoe MDL2 Assets")
+                                               : QStringLiteral("Segoe Fluent Icons"),
+                            QStringLiteral("Throne Legacy Icons") });
     assetFont.setWeight(QFont::Thin);
     assetFont.setHintingPreference(QFont::PreferFullHinting);
     p.setFont(assetFont);
@@ -3852,10 +3870,10 @@ static UINT primaryScreenDpi()
     if (const HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY)) {
         UINT dpiX;
         UINT dpiY;
-        if (SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
+        if (SUCCEEDED(QWindowsContext::dpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
             return dpiX;
     }
-    return GetDpiForSystem();
+    return QWindowsContext::dpiForSystem();
 }
 
 static HICON createHIcon(const QIcon &icon, UINT dpi, int xSizeMetric, int ySizeMetric)
@@ -3868,8 +3886,8 @@ static HICON createHIcon(const QIcon &icon, UINT dpi, int xSizeMetric, int ySize
         // corresponding device pixel ratio rather than 1, so that QIcon can
         // pick a representation authored for fractional scale factors.
         const qreal dpr = qreal(dpi) / QWindowsScreen::baseDpi;
-        const QSize physicalSize(GetSystemMetricsForDpi(xSizeMetric, dpi),
-                                 GetSystemMetricsForDpi(ySizeMetric, dpi));
+        const QSize physicalSize(QWindowsContext::systemMetricsForDpi(xSizeMetric, dpi),
+                                 QWindowsContext::systemMetricsForDpi(ySizeMetric, dpi));
         const QPixmap pm = icon.pixmap(icon.actualSize(physicalSize / dpr), dpr);
         if (!pm.isNull())
             return qt_pixmapToWinHICON(pm);
@@ -3886,7 +3904,7 @@ void QWindowsWindow::setWindowIcon(const QIcon &icon)
         // monitor the window is shown on. Note: Do not use savedDpi() here, it is
         // initialized in initialize(), whereas setWindowIcon() is already called
         // from the constructor.
-        const UINT windowDpi = GetDpiForWindow(m_data.hwnd);
+        const UINT windowDpi = QWindowsContext::dpiForWindow(m_data.hwnd);
         const UINT titleBarDpi = windowDpi ? windowDpi : UINT(QWindowsScreen::baseDpi);
         m_iconSmall = createHIcon(icon, titleBarDpi, SM_CXSMICON, SM_CYSMICON);
 
@@ -3919,6 +3937,11 @@ enum : WORD {
 
 bool QWindowsWindow::setDarkBorderToWindow(HWND hwnd, bool d)
 {
+    // Before Windows 10 1809 there are no dark window frames
+    static const bool hasDarkFrames =
+        QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10_1809;
+    if (!hasDarkFrames)
+        return false;
     const BOOL darkBorder = d ? TRUE : FALSE;
     const bool ok =
         SUCCEEDED(DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, &darkBorder, sizeof(darkBorder)))

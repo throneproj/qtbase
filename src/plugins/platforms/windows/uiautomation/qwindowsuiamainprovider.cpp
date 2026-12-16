@@ -240,10 +240,7 @@ void QWindowsUiaMainProvider::raiseNotification(QAccessibleAnnouncementEvent *ev
                     ? NotificationProcessing_ImportantAll
                     : NotificationProcessing_All;
             QBStr activityId{ QString::fromLatin1("") };
-#if !defined(Q_CC_MSVC) || !defined(QT_WIN_SERVER_2016_COMPAT)
-            UiaRaiseNotificationEvent(provider.Get(), NotificationKind_Other, processing, message.bstr(),
-                                      activityId.bstr());
-#else
+            // UiaRaiseNotificationEvent is Windows 10 1709+
             HMODULE uiautomationcore = GetModuleHandleW(L"UIAutomationCore.dll");
             if (uiautomationcore != NULL) {
                 typedef HRESULT (WINAPI *EVENTFUNC)(IRawElementProviderSimple *, NotificationKind,
@@ -256,7 +253,6 @@ void QWindowsUiaMainProvider::raiseNotification(QAccessibleAnnouncementEvent *ev
                                               message.bstr(), activityId.bstr());
                 }
             }
-#endif
         }
     }
 }
