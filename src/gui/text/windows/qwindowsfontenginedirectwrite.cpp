@@ -645,6 +645,12 @@ void QWindowsFontEngineDirectWrite::recalcAdvances(QGlyphLayout *glyphs, QFontEn
         qreal stretch = fontDef.stretch != QFont::AnyStretch ? fontDef.stretch / 100.0 : 1.0;
         for (int i = 0; i < glyphs->numGlyphs; ++i)
             glyphs->advances[i] = DESIGN_TO_LOGICAL(glyphMetrics[i].advanceWidth * stretch);
+    } else if (glyphs->numGlyphs > 1) {
+        // One glyph the font does not have fails the whole call
+        for (int i = 0; i < glyphs->numGlyphs; ++i) {
+            QGlyphLayout g = glyphs->mid(i, 1);
+            recalcAdvances(&g, shaperFlags);
+        }
     } else {
         qErrnoWarning("%s: GetDesignGlyphMetrics failed", __FUNCTION__);
     }

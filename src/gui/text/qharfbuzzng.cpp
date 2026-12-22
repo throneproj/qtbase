@@ -517,6 +517,34 @@ _hb_qt_font_get_glyph_h_advance(hb_font_t *font, void *font_data,
     return advance.value();
 }
 
+// One call per run: the user data lookup and most engines take a lock per call
+static void
+_hb_qt_font_get_glyph_h_advances(hb_font_t *font, void *font_data, unsigned count,
+                                 const hb_codepoint_t *first_glyph, unsigned glyph_stride,
+                                 hb_position_t *first_advance, unsigned advance_stride,
+                                 void * /*user_data*/)
+{
+    QFontEngine *fe = static_cast<QFontEngine *>(font_data);
+    Q_ASSERT(fe);
+
+    QVarLengthArray<glyph_t> glyphs(count);
+    QVarLengthArray<QFixed> advances(count, QFixed());
+    auto glyph = reinterpret_cast<const char *>(first_glyph);
+    for (unsigned i = 0; i < count; ++i, glyph += glyph_stride)
+        glyphs[i] = *reinterpret_cast<const hb_codepoint_t *>(glyph);
+
+    QGlyphLayout g;
+    g.numGlyphs = int(count);
+    g.glyphs = glyphs.data();
+    g.advances = advances.data();
+
+    fe->recalcAdvances(&g, QFontEngine::ShaperFlags(hb_qt_font_get_use_design_metrics(font)));
+
+    auto advance = reinterpret_cast<char *>(first_advance);
+    for (unsigned i = 0; i < count; ++i, advance += advance_stride)
+        *reinterpret_cast<hb_position_t *>(advance) = advances[i].value();
+}
+
 static hb_position_t
 _hb_qt_font_get_glyph_h_kerning(hb_font_t *font, void *font_data,
                                 hb_codepoint_t first_glyph, hb_codepoint_t second_glyph,
@@ -601,6 +629,7 @@ struct _hb_qt_font_funcs_t {
         hb_font_funcs_set_nominal_glyph_func(funcs, _hb_qt_font_get_nominal_glyph, NULL, NULL);
         hb_font_funcs_set_variation_glyph_func(funcs, _hb_qt_font_get_variation_glyph, NULL, NULL);
         hb_font_funcs_set_glyph_h_advance_func(funcs, _hb_qt_font_get_glyph_h_advance, NULL, NULL);
+        hb_font_funcs_set_glyph_h_advances_func(funcs, _hb_qt_font_get_glyph_h_advances, NULL, NULL);
         hb_font_funcs_set_glyph_h_kerning_func(funcs, _hb_qt_font_get_glyph_h_kerning, NULL, NULL);
         hb_font_funcs_set_glyph_extents_func(funcs, _hb_qt_font_get_glyph_extents, NULL, NULL);
         hb_font_funcs_set_glyph_contour_point_func(funcs, _hb_qt_font_get_glyph_contour_point, NULL, NULL);
