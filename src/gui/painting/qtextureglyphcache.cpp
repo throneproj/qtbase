@@ -10,6 +10,8 @@
 
 #include <QtGui/qpainterpath.h>
 
+#include <algorithm>
+
 QT_BEGIN_NAMESPACE
 
 // #define CACHE_DEBUG
@@ -17,6 +19,18 @@ QT_BEGIN_NAMESPACE
 // out-of-line to avoid vtable duplication, breaking e.g. RTTI
 QTextureGlyphCache::~QTextureGlyphCache()
 {
+}
+
+static bool hasVisiblePixels(const QImage &image)
+{
+    if (image.depth() != 32)
+        return false;
+    for (int y = 0; y < image.height(); ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        if (std::any_of(line, line + image.width(), [](QRgb p) { return qAlpha(p) != 0; }))
+            return true;
+    }
+    return false;
 }
 
 int QTextureGlyphCache::calculateSubPixelPositionCount(glyph_t glyph) const
@@ -36,9 +50,14 @@ int QTextureGlyphCache::calculateSubPixelPositionCount(glyph_t glyph) const
             QFixedPoint point;
             m_current_fontengine->addGlyphsToPath(&glyph, &point, 1, &path, QTextItem::RenderFlags());
 
-            // Glyph is space, return 0 to indicate that we need to keep trying
-            if (path.isEmpty())
+            if (path.isEmpty()) {
+                // A color bitmap has no outline either. It is drawn at whole pixels, and trying
+                // again would decode it on every draw.
+                if (m_format == QFontEngine::Format_ARGB && hasVisiblePixels(img))
+                    return 1;
+                // Glyph is space, return 0 to indicate that we need to keep trying
                 break;
+            }
 
             images[numImages++] = std::move(img);
         } else {
