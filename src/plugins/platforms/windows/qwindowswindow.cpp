@@ -690,7 +690,9 @@ static QPoint calcPosition(const QWindow *w, const QWindowCreationContextPtr &co
     if (!w || w->type() != Qt::Window)
         return orgPos;
 
-    // Workaround for QTBUG-50371
+    // Workaround for QTBUG-50371, OpenGL only: probing the GPU takes d3d9 some 200 ms
+    if (w->surfaceType() != QSurface::OpenGLSurface)
+        return orgPos;
     const QScreen *screenForGL = QWindowsWindow::forcedScreenForGLWindow(w);
     if (!screenForGL)
         return orgPos;
