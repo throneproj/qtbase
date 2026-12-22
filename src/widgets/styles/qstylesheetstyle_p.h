@@ -16,6 +16,7 @@
 #include "QtWidgets/qstyleoption.h"
 #include "QtCore/qhash.h"
 #include "QtCore/qlist.h"
+#include "QtCore/qmap.h"
 #include "QtCore/qset.h"
 #include "QtCore/private/qflatmap_p.h"
 #include "QtGui/qbrush.h"
@@ -156,7 +157,8 @@ public Q_SLOTS:
 public:
     QHash<const QObject *, QList<QCss::StyleRule>> styleRulesCache;
     QHash<const QObject *, QVarLengthFlatMap<int, bool, 4>> hasStyleRuleCache;
-    typedef QVarLengthFlatMap<int, QHash<quint64, QRenderRule>, 4> QRenderRules;
+    // Mostly one or two states per element, and a QHash makes room for 48 rules of 144 bytes
+    typedef QVarLengthFlatMap<int, QMap<quint64, QRenderRule>, 4> QRenderRules;
     QHash<const QObject *, QRenderRules> renderRulesCache;
     QHash<const void *, QCss::StyleSheet> styleSheetCache; // parsed style sheets
     QSet<const QWidget *> autoFillDisabledWidgets;

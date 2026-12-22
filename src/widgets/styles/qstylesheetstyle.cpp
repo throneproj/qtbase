@@ -1847,7 +1847,7 @@ QRenderRule QStyleSheetStyle::renderRule(const QWidget *w, int element, quint64 
     }
 
     // create an entry to avoid the call to initWidget() next time
-    QHash<quint64, QRenderRule> &cache = styleSheetCaches->renderRulesCache[w][element];
+    QMap<quint64, QRenderRule> &cache = styleSheetCaches->renderRulesCache[w][element];
     if (!initWidget(w)) {
         cache[state] = QRenderRule();
         return QRenderRule();
