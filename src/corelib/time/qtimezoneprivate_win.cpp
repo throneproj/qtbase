@@ -16,8 +16,6 @@
 
 #include <private/qwinregistry_p.h>
 
-QT_REQUIRE_CONFIG(timezone_locale);
-
 QT_BEGIN_NAMESPACE
 
 using namespace Qt::StringLiterals;
@@ -896,8 +894,12 @@ QTimeZonePrivate::Data QWinTimeZonePrivate::ruleToData(const QWinTransitionRule 
         tran.daylightTimeOffset = 0;
     }
     tran.offsetFromUtc = tran.standardTimeOffset + tran.daylightTimeOffset;
+#if QT_CONFIG(timezone_locale)
     tran.abbreviation = localeName(atMSecsSinceEpoch, tran.offsetFromUtc,
                                    type, QTimeZone::ShortName, QLocale::system());
+#else
+    tran.abbreviation = isoOffsetFormat(tran.offsetFromUtc);
+#endif
     return tran;
 }
 
