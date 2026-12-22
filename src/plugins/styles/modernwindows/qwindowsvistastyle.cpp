@@ -1369,7 +1369,7 @@ void QWindowsVistaStyle::drawPrimitive(PrimitiveElement element, const QStyleOpt
     int state = option->state;
     QRect rect = option->rect;
 
-    if ((state & State_Enabled) && d->transitionsEnabled() && canAnimate(option)) {
+    if ((state & State_Enabled) && canAnimate(option) && d->transitionsEnabled()) {
         if (supportsStateTransition(element, option, widget)) {
             // Retrieve and update the dynamic properties tracking
             // the previous state of the widget:
@@ -2381,7 +2381,7 @@ void QWindowsVistaStyle::drawControl(ControlElement element, const QStyleOption 
     int partId = 0;
     int stateId = 0;
 
-    if (d->transitionsEnabled() && canAnimate(option)) {
+    if (canAnimate(option) && d->transitionsEnabled()) {
         if (element == CE_PushButtonBevel) {
             QRect oldRect;
             QRect newRect;
@@ -3297,7 +3297,7 @@ void QWindowsVistaStyle::drawComplexControl(ComplexControl control, const QStyle
     if (widget && widget->testAttribute(Qt::WA_UnderMouse) && widget->isActiveWindow())
         flags |= State_MouseOver;
 
-    if (d->transitionsEnabled() && canAnimate(option))
+    if (canAnimate(option) && d->transitionsEnabled())
     {
         if (control == CC_ScrollBar || control == CC_SpinBox || control == CC_ComboBox) {
             QObject *styleObject = option->styleObject; // Can be widget or qquickitem

@@ -333,7 +333,7 @@ void QWindows11Style::drawComplexControl(ComplexControl control, const QStyleOpt
 
     QPainterStateGuard psg(painter);
     painter->setRenderHint(QPainter::Antialiasing);
-    if (d->transitionsEnabled() && option->styleObject) {
+    if (option->styleObject && d->transitionsEnabled()) {
         if (control == CC_Slider) {
             if (const auto *slider = qstyleoption_cast<const QStyleOptionSlider *>(option)) {
                 QObject *styleObject = option->styleObject; // Can be widget or qquickitem
@@ -838,7 +838,8 @@ void QWindows11Style::drawPrimitive(PrimitiveElement element, const QStyleOption
     const State state = option->state;
     QPainterStateGuard psg(painter);
     painter->setRenderHint(QPainter::Antialiasing);
-    if (d->transitionsEnabled() && option->styleObject && (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton)) {
+    if (option->styleObject && (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton)
+        && d->transitionsEnabled()) {
         QObject *styleObject = option->styleObject; // Can be widget or qquickitem
         int oldState = styleObject->property("_q_stylestate").toInt();
         styleObject->setProperty("_q_stylestate", int(option->state));
