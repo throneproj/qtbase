@@ -10,6 +10,7 @@
 #endif
 #include <qapplication.h>
 #include <private/qguiapplication_p.h>
+#include <private/qicon_p.h>
 #include <QtGui/qstylehints.h>
 #include <qpa/qplatformtheme.h>
 #if QT_CONFIG(dockwidget)
@@ -5541,6 +5542,49 @@ QPixmap QCommonStyle::standardPixmap(StandardPixmap sp, const QStyleOption *opti
     return QPixmap();
 }
 
+#ifdef Q_OS_WIN
+// Loads a size when it is first drawn. Loading them all takes some 15 ms, and at 200% scaling
+// the largest is a 4 MB pixmap.
+class QWindowsStockIconEngine final : public QPixmapIconEngine
+{
+public:
+    QWindowsStockIconEngine(QPlatformTheme::StandardPixmap off, QPlatformTheme::StandardPixmap on)
+        : m_off(off), m_on(on) {}
+
+    QIconEngine *clone() const override { return new QWindowsStockIconEngine(*this); }
+    bool isNull() override { return false; }
+
+    QList<QSize> availableSizes(QIcon::Mode, QIcon::State) override
+    {
+        return { QSize(16, 16), QSize(32, 32), QSize(48, 48), QSize(MaxSide, MaxSide) };
+    }
+
+    QSize actualSize(const QSize &size, QIcon::Mode, QIcon::State) override
+    {
+        const int side = qMin(qMin(size.width(), size.height()), int(MaxSide));
+        return QSize(side, side);
+    }
+
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        const QSize side = actualSize(size, mode, state) * scale;
+        const QPlatformTheme *theme = QGuiApplicationPrivate::platformTheme();
+        if (theme && !side.isEmpty() && !m_loaded.contains({ side.width(), state })) {
+            m_loaded.append({ side.width(), state });
+            addPixmap(theme->standardPixmap(state == QIcon::On ? m_on : m_off, side), QIcon::Normal, state);
+        }
+        return QPixmapIconEngine::scaledPixmap(size, mode, state, scale);
+    }
+
+private:
+    enum { MaxSide = 256 };
+
+    const QPlatformTheme::StandardPixmap m_off;
+    const QPlatformTheme::StandardPixmap m_on;
+    QList<std::pair<int, QIcon::State>> m_loaded;
+};
+#endif
+
 QIcon QCommonStylePrivate::iconFromWindowsTheme(QCommonStyle::StandardPixmap standardIcon,
                                                 const QStyleOption *option,
                                                 const QWidget *widget) const
@@ -5564,34 +5608,15 @@ QIcon QCommonStylePrivate::iconFromWindowsTheme(QCommonStyle::StandardPixmap sta
     case QStyle::SP_MessageBoxWarning:
     case QStyle::SP_MessageBoxCritical:
     case QStyle::SP_MessageBoxQuestion:
-        if (const QPlatformTheme *theme = QGuiApplicationPrivate::platformTheme()) {
-            QPlatformTheme::StandardPixmap sp = static_cast<QPlatformTheme::StandardPixmap>(standardIcon);
-            const auto dpr = QStyleHelper::getDpr(widget);
-            const QList<QSize> sizes = theme->themeHint(QPlatformTheme::IconPixmapSizes).value<QList<QSize>>();
-            for (const QSize &size : sizes) {
-                QPixmap pixmap = theme->standardPixmap(sp, size * dpr);
-                pixmap.setDevicePixelRatio(dpr);
-                icon.addPixmap(pixmap, QIcon::Normal);
-            }
-        }
-        break;
     case QStyle::SP_DirIcon:
     case QStyle::SP_DirLinkIcon:
-        if (const QPlatformTheme *theme = QGuiApplicationPrivate::platformTheme()) {
-            QPlatformTheme::StandardPixmap spOff = static_cast<QPlatformTheme::StandardPixmap>(standardIcon);
-            QPlatformTheme::StandardPixmap spOn = standardIcon == QStyle::SP_DirIcon ? QPlatformTheme::DirOpenIcon
-                                                                                     : QPlatformTheme::DirLinkOpenIcon;
-            const auto dpr = QStyleHelper::getDpr(widget);
-            const QList<QSize> sizes = theme->themeHint(QPlatformTheme::IconPixmapSizes).value<QList<QSize>>();
-            for (const QSize &size : sizes) {
-                const QSizeF pixSize = size * dpr;
-                QPixmap pixmap = theme->standardPixmap(spOff, pixSize);
-                pixmap.setDevicePixelRatio(dpr);
-                icon.addPixmap(pixmap, QIcon::Normal, QIcon::Off);
-                pixmap = theme->standardPixmap(spOn, pixSize);
-                pixmap.setDevicePixelRatio(dpr);
-                icon.addPixmap(pixmap, QIcon::Normal, QIcon::On);
-            }
+        if (const QPlatformTheme *theme = QGuiApplicationPrivate::platformTheme();
+            theme && !theme->themeHint(QPlatformTheme::IconPixmapSizes).value<QList<QSize>>().isEmpty()) {
+            const auto off = static_cast<QPlatformTheme::StandardPixmap>(standardIcon);
+            const auto on = standardIcon == QStyle::SP_DirIcon       ? QPlatformTheme::DirOpenIcon
+                            : standardIcon == QStyle::SP_DirLinkIcon ? QPlatformTheme::DirLinkOpenIcon
+                                                                     : off;
+            icon = QIcon(new QWindowsStockIconEngine(off, on));
         }
         break;
     default:
