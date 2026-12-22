@@ -160,6 +160,7 @@ public:
                || ucs4 == QChar::CarriageReturn
                || ucs4 == QChar::ParagraphSeparator
                || (!disableEmojiSegmenter() && (ucs4 & 0xFFF0) == 0xFE00)
+               || (ucs4 & 0xFFF80) == 0xE0000 // tags, as in the flag of England
                || QChar::category(ucs4) == QChar::Other_Control;
     }
 

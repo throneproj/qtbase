@@ -2200,8 +2200,11 @@ int QFontEngineMulti::stringToCMap(const QChar *str, int len,
 
         // If we applied a fallback font to previous glyph, and the current is either
         // ZWJ or ZWNJ, we should also try applying the same fallback font to that, in order
-        // to get the correct shaping rules applied.
-        if (lastFallback >= 0 && (ucs4 == 0x200d || ucs4 == 0x200c)) {
+        // to get the correct shaping rules applied. The same goes for the emoji selector and
+        // tags inside keycaps, joined emoji and flags.
+        if (lastFallback >= 0
+            && (ucs4 == 0x200d || ucs4 == 0x200c || ucs4 == 0xfe0f
+                || (ucs4 & 0xfff80) == 0xe0000)) {
             QFontEngine *engine = m_engines.at(lastFallback);
             glyph_t glyph = engine->glyphIndex(ucs4);
             if (glyph != 0) {
