@@ -501,8 +501,6 @@ qt_internal_extend_target(Gui CONDITION WIN32
         user32
         uxtheme
     PUBLIC_LIBRARIES
-        d3d11
-        dxgi
         dxguid
     NO_UNITY_BUILD_SOURCES
         rhi/qrhid3d11.cpp rhi/qrhid3d12.cpp # duplicate aligned() etc

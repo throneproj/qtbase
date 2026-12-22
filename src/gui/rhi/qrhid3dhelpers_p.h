@@ -18,6 +18,7 @@
 
 #include <rhi/qrhi.h>
 
+#include <d3d11.h>
 #include <dxgi1_6.h>
 #include <dcomp.h>
 #include <d3dcompiler.h>
@@ -39,6 +40,8 @@ pD3DCompile resolveD3DCompile();
 IDCompositionDevice *createDirectCompositionDevice();
 
 HRESULT createDXGIFactory2(UINT flags, REFIID riid, void **factory);
+
+PFN_D3D11_CREATE_DEVICE resolveD3D11CreateDevice();
 
 #ifdef QRHI_D3D12_HAS_DXC
 std::pair<IDxcCompiler *, IDxcLibrary *> createDxcCompiler();

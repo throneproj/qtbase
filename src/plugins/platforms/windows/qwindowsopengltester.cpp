@@ -67,7 +67,11 @@ private:
 QDirect3D9Handle::QDirect3D9Handle()
 {
 #ifndef QT_NO_OPENGL
-    m_direct3D9 = Direct3DCreate9(D3D_SDK_VERSION);
+    // Not linked: applications without OpenGL would load d3d9 at startup for nothing
+    const auto createDirect3D9 = reinterpret_cast<decltype(&::Direct3DCreate9)>(
+        QSystemLibrary::resolve(QStringLiteral("d3d9"), "Direct3DCreate9"));
+    if (createDirect3D9)
+        m_direct3D9 = createDirect3D9(D3D_SDK_VERSION);
 #endif
 }
 

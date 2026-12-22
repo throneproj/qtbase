@@ -64,6 +64,14 @@ HRESULT createDXGIFactory2(UINT flags, REFIID riid, void **factory)
     return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
 }
 
+// Not linked: raster applications would load d3d11 and dxgi at startup for nothing
+PFN_D3D11_CREATE_DEVICE resolveD3D11CreateDevice()
+{
+    static const auto createDevice = reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(
+        QSystemLibrary::resolve(QStringLiteral("d3d11"), "D3D11CreateDevice"));
+    return createDevice;
+}
+
 #ifdef QRHI_D3D12_HAS_DXC
 std::pair<IDxcCompiler *, IDxcLibrary *> createDxcCompiler()
 {
